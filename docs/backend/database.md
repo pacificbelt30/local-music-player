@@ -97,8 +97,8 @@ alembic downgrade -1                         # 1 つ前に戻す
 | `id` | INTEGER PK | 自動採番 |
 | `url` | TEXT UNIQUE | YouTube URL |
 | `url_type` | VARCHAR(20) | `video` / `playlist` / `channel` |
-| `audio_format` | VARCHAR(10) | `mp3` / `flac` / `aac` / `ogg`（デフォルト: `mp3`） |
-| `audio_quality` | VARCHAR(10) | `192` / `320` / `best`（デフォルト: `192`） |
+| `audio_format` | VARCHAR(10) | `mp3` / `m4a` / `flac` / `aac` / `ogg` / `mp4` / `webm`（デフォルト: `mp3`） |
+| `audio_quality` | VARCHAR(10) | `96` / `128` / `160` / `192` / `224` / `256` / `320` / `best`（デフォルト: `192`） |
 | `title` | TEXT | プレイリスト・チャンネル名（ワーカーが設定） |
 | `added_at` | DATETIME | 登録日時 |
 | `last_synced` | DATETIME | 最終同期日時 |
@@ -119,6 +119,7 @@ alembic downgrade -1                         # 1 つ前に戻す
 | `status` | VARCHAR(20) | `pending` / `downloading` / `complete` / `failed` / `skipped` |
 | `progress_pct` | FLOAT | 進捗率（0.0〜100.0） |
 | `celery_task_id` | VARCHAR(64) | Celery タスク ID |
+| `audio_request` | JSON | 再取得する曲IDと今回の形式・品質・代替設定。成功後にクリア |
 | `error_message` | TEXT | エラー詳細（最大 500 文字） |
 | `created_at` | DATETIME | 作成日時 |
 | `started_at` | DATETIME | 開始日時 |
@@ -137,7 +138,10 @@ alembic downgrade -1                         # 1 つ前に戻す
 | `album` | TEXT | アルバム名（プレイリスト名） |
 | `duration_secs` | INTEGER | 再生時間（秒） |
 | `file_path` | TEXT | 音声ファイルの絶対パス |
-| `file_format` | VARCHAR(10) | `mp3` / `flac` / `aac` / `ogg` |
+| `file_format` | VARCHAR(10) | `mp3` / `m4a` / `flac` / `aac` / `ogg` / `mp4` / `webm` |
+| `file_quality` | VARCHAR(10) | 保存時の目標品質。既存ファイルの未記録値はNULL |
+| `file_bitrate_kbps` | INTEGER | ffprobeから取得できた場合の音声ビットレート |
+| `fallback_from` | VARCHAR(10) | 代替形式を使用した場合は `flac` |
 | `file_size_bytes` | INTEGER | ファイルサイズ（バイト） |
 | `thumbnail_path` | TEXT | サムネイル画像の絶対パス |
 | `added_at` | DATETIME | 追加日時 |
@@ -203,8 +207,12 @@ alembic downgrade -1                         # 1 つ前に戻す
 | `duration_secs` | INTEGER | 再生時間（秒） |
 | `position` | INTEGER | プレイリスト内の順序 |
 | `status` | VARCHAR(20) | `pending` / `downloading` / `complete` / `failed` / `removed` |
+| `audio_request` | JSON | 再取得の条件をワーカー再起動・再試行に備えて保持 |
 | `file_path` | TEXT | 音声ファイルパス |
 | `file_format` | VARCHAR(10) | ファイルフォーマット |
+| `file_quality` | VARCHAR(10) | 保存時の目標品質。既存ファイルの未記録値はNULL |
+| `file_bitrate_kbps` | INTEGER | ffprobeから取得できた場合の音声ビットレート |
+| `fallback_from` | VARCHAR(10) | 代替形式を使用した場合は `flac` |
 | `file_size_bytes` | INTEGER | ファイルサイズ |
 | `thumbnail_path` | TEXT | サムネイル画像パス |
 | `error_message` | TEXT | エラーメッセージ |
@@ -227,6 +235,11 @@ alembic downgrade -1                         # 1 つ前に戻す
 
 | キー | デフォルト | 説明 |
 |------|-----------|------|
+| `default_audio_format` | `mp3` | 新規追加の既定形式 |
+| `default_audio_quality` | `192` | 既定の音質 |
+| `flac_fallback` | `none` | FLAC変換失敗時の代替形式 |
+| `flac_fallback_quality` | `320` | 代替保存時の音質 |
+| `builtin-profile:{id}` | — | 標準プロファイルの変更内容 |
 | `url_sync_interval_minutes` | `60` | URL 再解決の間隔（分）、`0` で無効 |
 | `youtube_sync_interval_minutes` | `60` | YouTube 同期の間隔（分）、`0` で無効 |
 | `url_sync_last_run` | — | URL 同期の最終実行日時（ISO 形式） |

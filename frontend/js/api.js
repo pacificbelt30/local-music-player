@@ -31,7 +31,10 @@ export const api = {
 
   // Tracks
   listTracks: (params = {}, { signal } = {}) => {
-    const q = new URLSearchParams(params).toString();
+    const { ids, ...filters } = params;
+    const query = new URLSearchParams(filters);
+    for (const id of ids || []) query.append("ids", id);
+    const q = query.toString();
     return request("GET", "/tracks" + (q ? "?" + q : ""), undefined, signal);
   },
   updateTrack: (id, data) => request("PATCH", `/tracks/${id}`, data),

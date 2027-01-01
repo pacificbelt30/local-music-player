@@ -94,8 +94,6 @@ def validate(config, download_options=None):
                 require(any(s.get("codec_name") == codecs[fmt] for s in streams), f"{fmt}: wrong audio codec")
             require(float(media["format"].get("duration", 0)) > 0, f"{fmt}: unreadable duration")
             results.append(f"{fmt}: download / conversion / file / progress")
-    # Exception classes used by the production retry path must remain available.
-    require(service._is_audio_postprocessing_error(yt_dlp.utils.PostProcessingError("probe")), "Postprocessing exception contract changed")
     return {"version": __version__, "checks": results}
 
 
@@ -129,22 +127,25 @@ def validate_local():
                     "quiet": True, "no_warnings": True,
                     "proxy": "",  # Local fixture traffic stays on loopback.
                     "format": service._format_selector(fmt),
-                    "outtmpl": str(path / fmt / "%(title)s.%(ext)s"),
-                    "postprocessors": service._postprocessors_for(fmt, "192"),
-                    "postprocessor_args": service._download_postprocessor_args(fmt in service.VIDEO_FORMATS, 10, 0.1, 0.1, 1, audio_format=fmt),
                     "progress_hooks": [progress.append],
                     "noplaylist": True,
                 }
+                dest = path / fmt
+                dest.mkdir()
+                source = "clip.webm" if fmt == "webm" else "clip.mp4"
+                url = f"http://127.0.0.1:{server.server_port}/{source}"
                 if fmt in service.VIDEO_FORMATS:
-                    opts["merge_output_format"] = fmt
-                if fmt == "aac":
-                    opts["outtmpl"] = str(path / fmt / "%(title)s.aac-work.%(ext)s")
-                with yt_dlp.YoutubeDL(opts) as ydl:
-                    source = "clip.webm" if fmt == "webm" else "clip.mp4"
-                    info = ydl.extract_info(f"http://127.0.0.1:{server.server_port}/{source}", download=True)
-                output = path / fmt / f"{yt_dlp.utils.sanitize_filename(info['title'])}.{fmt}"
-                if fmt == "aac":
-                    output = service._normalize_aac_path(path / fmt, info["title"])
+                    opts.update(merge_output_format=fmt, outtmpl=str(dest / "%(title)s.%(ext)s"),
+                                postprocessors=service._postprocessors_for(fmt))
+                    with yt_dlp.YoutubeDL(opts) as ydl:
+                        info = ydl.extract_info(url, download=True)
+                    output = dest / f"{yt_dlp.utils.sanitize_filename(info['title'])}.{fmt}"
+                else:
+                    _, output, meta = service._download_audio(
+                        url, dest, opts, fmt, "320", 10, 0.1, 0.1, 1, 0, 1, "none", "320"
+                    )
+                    if fmt == "mp3":
+                        require(meta["file_bitrate_kbps"] == 320, "MP3 bitrate contract changed")
                 require(output.is_file() and output.stat().st_size > 0, f"Local {fmt}: file naming or postprocessor contract changed")
                 require(any(p.get("status") == "finished" for p in progress), f"Local {fmt}: progress contract changed")
                 media = json.loads(subprocess.run(

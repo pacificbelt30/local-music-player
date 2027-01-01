@@ -133,7 +133,9 @@ def test_worker_persists_actual_start_and_task_id(db, tmp_path):
         assert track.started_at is not None
         assert (datetime.now(timezone.utc)-track.started_at.replace(tzinfo=timezone.utc)).total_seconds() < 10
         assert track.celery_task_id == "actual-attempt"
-        return {"title": "Downloaded", "file_path": str(tmp_path/"song.mp3")}
+        path = kwargs["base_path"] / "song.mp3"
+        path.write_bytes(b"download")
+        return {"title": "Downloaded", "file_path": str(path)}
     with patch("app.tasks.sync_playlist.SessionLocal", return_value=db), \
          patch("app.tasks.sync_playlist.settings.downloads_path", tmp_path), \
          patch("app.tasks.sync_playlist._redis", MagicMock()), \

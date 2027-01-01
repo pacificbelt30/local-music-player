@@ -1,6 +1,7 @@
 import { api, subscribeQueueEvents } from "./api.js";
 import {
   bindMediaDefaults,
+  mediaDescription,
   loadDownloadPreferences,
 } from "./download-preferences.js";
 
@@ -49,6 +50,7 @@ export function initQueue() {
     renderUrlList();
     renderJobList();
   });
+  document.addEventListener("library-redownload", renderJobList);
   form.addEventListener("submit", handleAddUrl);
   document.addEventListener("visibilitychange", resume);
   window.addEventListener("pagehide", () => {
@@ -145,7 +147,7 @@ async function renderUrlList() {
             source.url_type
           ] || source.url_type;
         row.querySelector(".url-item-meta").textContent =
-          `${type} · ${source.audio_format.toUpperCase()}/${source.audio_quality === "best" ? "最高品質" : source.audio_quality + "kbps"} · ${source.sync_enabled ? "自動取得ON" : "自動取得OFF"}`;
+          `${type} · ${mediaDescription(source.audio_format, source.audio_quality)} · ${source.sync_enabled ? "自動取得ON" : "自動取得OFF"}`;
         row.querySelector(".delete-url").disabled = busyUrls.has(source.id);
       },
       "登録済みのURLはありません",

@@ -1,5 +1,6 @@
 import { api } from "./api.js";
-import { loadDownloadPreferences, saveDownloadPreferences } from "./download-preferences.js";
+import { openRedownload } from "./redownload.js";
+import { loadDownloadPreferences, saveDownloadPreferences, prepareQuality, updateQuality, setMedia } from "./download-preferences.js";
 
 export function initSettings() {
   initDownloadPreferenceSettings();
@@ -109,18 +110,51 @@ export function initDownloadPreferenceSettings() {
   if (!form) return;
   const status = document.getElementById("download-preferences-status");
   const retry = document.getElementById("download-preferences-retry");
-  const fields = ["default_audio_format", "default_audio_quality", "account_playlist_method"];
+  const fields = ["default_audio_format", "default_audio_quality", "account_playlist_method", "flac_fallback", "flac_fallback_quality"];
   const field = name => form.elements.namedItem(name);
   const submit = form.querySelector('[type="submit"]');
-  const qualityState = () => {field("default_audio_quality").disabled = ["mp4", "webm"].includes(field("default_audio_format").value);};
+  const format = field("default_audio_format");
+  const quality = field("default_audio_quality");
+  const fallback = field("flac_fallback");
+  const fallbackQuality = field("flac_fallback_quality");
+  const hint = document.getElementById("audio-quality-hint");
+  const presets = form.querySelectorAll(".audio-presets button");
+  prepareQuality(quality);
+  prepareQuality(fallbackQuality);
+  const qualityState = () => {
+    updateQuality(format.value, quality, hint);
+    fallbackQuality.disabled = fallback.value === "none";
+    for (const button of presets) {
+      button.setAttribute("aria-pressed", String(button.dataset.format === format.value &&
+        button.dataset.quality === quality.value));
+    }
+  };
+  function changed() {
+    qualityState();
+    status.textContent = "変更はまだ保存されていません。";
+    status.classList.remove("error-msg");
+  }
+  for (const button of presets) button.addEventListener("click", () => {
+    setMedia(format, quality, button.dataset.format, button.dataset.quality);
+    changed();
+  });
+  const redownload = document.getElementById("redownload-open");
+  redownload.addEventListener("click", () => {
+    openRedownload({format: format.value, quality: quality.value});
+  });
   const busy = pending => {
     for (const name of fields) field(name).disabled = pending;
     submit.disabled = pending;
+    for (const button of presets) button.disabled = pending;
+    redownload.disabled = pending;
     retry.disabled = pending;
     form.setAttribute("aria-busy", String(pending));
     if (!pending) qualityState();
   };
-  const fill = values => {for (const name of fields) field(name).value = values[name];};
+  const fill = values => {
+    for (const name of fields) field(name).value = values[name];
+    setMedia(format, quality, values.default_audio_format, values.default_audio_quality, hint);
+  };
   async function load() {
     busy(true);
     status.classList.remove("error-msg");
@@ -138,7 +172,7 @@ export function initDownloadPreferenceSettings() {
       form.setAttribute("aria-busy", "false");
     }
   }
-  field("default_audio_format").addEventListener("change", qualityState);
+  for (const name of fields) field(name).addEventListener("change", changed);
   retry.addEventListener("click", load);
   form.addEventListener("submit", async event => {
     event.preventDefault();

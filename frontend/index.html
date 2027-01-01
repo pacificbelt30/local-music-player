@@ -119,16 +119,34 @@
   <section class="panel settings-panel" id="settings-panel">
     <div class="page-heading"><div><span class="eyebrow">PREFERENCES</span><h1>設定</h1><p>外部サービスとの接続と、自動処理を設定します。</p></div></div>
     <section class="settings-block download-preferences-block" aria-labelledby="download-preferences-title">
-      <div class="settings-section-heading"><h2 id="download-preferences-title">ダウンロード・取得方式</h2><span class="settings-section-note">新しく追加する同期とダウンロードに適用</span></div>
+      <div class="settings-section-heading"><h2 id="download-preferences-title">ダウンロード・取得方式</h2><span class="settings-section-note">新しく追加する曲の既定値</span></div>
       <form id="download-preferences-form">
+        <div class="audio-presets" role="group" aria-label="おすすめの保存設定">
+          <button type="button" data-format="mp3" data-quality="320"><strong>MP3</strong><small>320 kbps</small></button>
+          <button type="button" data-format="flac" data-quality="best"><strong>FLAC</strong><small>可逆圧縮</small></button>
+          <button type="button" data-format="m4a" data-quality="256"><strong>M4A</strong><small>256 kbps</small></button>
+          <button type="button" data-format="mp3" data-quality="128"><strong>MP3</strong><small>128 kbps</small></button>
+        </div>
         <div class="preference-fields">
           <label class="syncthing-field"><span>保存形式</span><select name="default_audio_format"><option value="mp3">MP3</option><option value="m4a">M4A</option><option value="flac">FLAC</option><option value="aac">AAC</option><option value="ogg">OGG</option><option value="mp4">MP4（動画）</option><option value="webm">WEBM（動画）</option></select></label>
-          <label class="syncthing-field"><span>音声の品質</span><select name="default_audio_quality"><option value="192">192 kbps</option><option value="320">320 kbps</option><option value="best">最高品質</option></select></label>
-          <label class="syncthing-field preference-method"><span>アカウントのプレイリスト取得方式</span><select name="account_playlist_method"><option value="url">共有URL（API不要）</option><option value="api">YouTube API</option></select></label>
+          <label class="syncthing-field"><span>音声の品質</span><select name="default_audio_quality" aria-describedby="audio-quality-hint"></select></label>
         </div>
-        <p class="muted-hint">非公開プレイリストはAPI方式で取得します。他の人の公開・限定公開プレイリストは、同期画面に共有URLを貼って追加できます。</p>
+        <p id="audio-quality-hint" class="muted-hint"></p>
+        <div class="fallback-settings">
+          <div class="preference-fields">
+            <label class="syncthing-field"><span>FLAC変換に失敗した場合</span><select name="flac_fallback"><option value="none">別形式で保存しない</option><option value="mp3">MP3で保存</option><option value="m4a">M4Aで保存</option><option value="aac">AACで保存</option><option value="ogg">OGGで保存</option></select></label>
+            <label class="syncthing-field"><span>代替形式の音質</span><select name="flac_fallback_quality"></select></label>
+          </div>
+          <p class="muted-hint">すべてのFLAC保存に適用します。音源を取得できない場合や容量不足では切り替えません。</p>
+        </div>
+        <label class="syncthing-field preference-method"><span>アカウントのプレイリスト取得方式</span><select name="account_playlist_method"><option value="url">共有URL（API不要）</option><option value="api">YouTube API</option></select></label>
+        <p class="muted-hint">非公開プレイリストはAPI方式で取得します。公開・限定公開の共有URLは同期画面から追加できます。</p>
         <div class="preference-save-row"><button class="btn btn-primary" type="submit" disabled>設定を保存</button><button class="btn btn-ghost" type="button" id="download-preferences-retry" hidden>再読込</button><span id="download-preferences-status" role="status" aria-live="polite">設定を読み込み中…</span></div>
       </form>
+      <div class="redownload-entry">
+        <div><h3>保存済みの曲</h3><p class="muted-hint">今ある曲だけ、音質や形式を選んで再取得できます。</p></div>
+        <button type="button" class="btn btn-ghost" id="redownload-open">既存の曲を再取得</button>
+      </div>
     </section>
     <section class="settings-block"><h2>YouTube接続</h2><p class="muted-hint">アカウントのプレイリスト取得と認証状態の確認。</p>
     <div class="section-title">YouTubeアカウント</div>

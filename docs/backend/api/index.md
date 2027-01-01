@@ -9,6 +9,7 @@
 | `/api/v1/urls` | `api/urls.py` | YouTube URL の登録・一覧・削除 |
 | `/api/v1/queue` | `api/queue.py` | ダウンロードキュー管理・SSE イベント |
 | `/api/v1/tracks` | `api/tracks.py` | トラックライブラリの検索・編集・削除 |
+| `/api/v1/workspace/redownload/*` | `api/audio_redownload.py` | [保存済みの楽曲の再取得](tracks.md#redownload) |
 | `/api/v1/stream/{id}` | `api/stream.py` | 音声ストリーミング（Range リクエスト対応） |
 | `/api/v1/thumbnails/{id}` | `api/stream.py` | サムネイル画像取得 |
 | `/api/v1/files/{id}/download` | `api/stream.py` | 音声ファイルダウンロード |

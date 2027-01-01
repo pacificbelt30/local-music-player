@@ -22,9 +22,11 @@ YouTube URL を登録し、バックグラウンドで解決タスクを開始�
 | フィールド | 型 | 必須 | 説明 |
 |-----------|-----|------|------|
 | `url` | string | ✓ | YouTube URL（動画・プレイリスト・チャンネル） |
-| `audio_format` | string | — | `mp3` / `flac` / `aac` / `ogg`（デフォルト: `mp3`） |
-| `audio_quality` | string | — | `192` / `320` / `best`（デフォルト: `192`） |
+| `audio_format` | string | — | `mp3` / `m4a` / `flac` / `aac` / `ogg` / `mp4` / `webm`（デフォルト: `mp3`） |
+| `audio_quality` | string | — | `96` / `128` / `160` / `192` / `224` / `256` / `320` / `best`（デフォルト: `192`） |
 | `sync_enabled` | boolean | — | 定期同期の有効化（デフォルト: `true`） |
+
+形式・品質を省略すると、サーバーの保存設定を使用します。FLACはビットレート指定を使用しません。既存ファイルだけ変更する場合は[再取得API](tracks.md#redownload)を使います。
 
 **レスポンス** `201 Created`
 

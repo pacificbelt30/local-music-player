@@ -2,7 +2,8 @@ import { api } from "./api.js";
 import { renderTrackPage, pauseTrackPage } from "./sync-tracks.js";
 import { whenPanelVisible } from "./panel-lifecycle.js";
 import { oauthStatusLines, connectionGuide } from "./oauth-status.js";
-import { bindMediaDefaults, currentDownloadPreferences, loadDownloadPreferences, mediaDescription } from "./download-preferences.js";
+import { openRedownload } from "./redownload.js";
+import { isAudio, fileDescription, setMedia, updateQuality, bindMediaDefaults, currentDownloadPreferences, loadDownloadPreferences, mediaDescription } from "./download-preferences.js";
 
 const accountPlaylists = new Map();
 const accountRows = new Map();
@@ -122,11 +123,13 @@ function startSyncPolling() {
   document.addEventListener("visibilitychange", refresh);
   window.addEventListener("hashchange", refresh);
   document.addEventListener("workspace-navigation", refresh);
+  document.addEventListener("sync-redownload", refresh);
   window.addEventListener("pagehide", () => {
     window.clearInterval(timer);
     document.removeEventListener("visibilitychange", refresh);
     window.removeEventListener("hashchange", refresh);
     document.removeEventListener("workspace-navigation", refresh);
+    document.removeEventListener("sync-redownload", refresh);
     window.addEventListener("pageshow", event => {if (event.persisted) startSyncPolling();}, {once: true});
   }, {once: true});
 }
@@ -576,13 +579,12 @@ function showAddSyncDialog(btn) {
   document.body.appendChild(dialog);
   const format = dialog.querySelector("#yt-sync-format");
   const quality = dialog.querySelector("#yt-sync-quality");
-  format.value = preferences.default_audio_format;
-  quality.value = preferences.default_audio_quality;
+  setMedia(format, quality, preferences.default_audio_format, preferences.default_audio_quality);
   const preferredMethod = isPrivate ? "api" : preferences.account_playlist_method;
   dialog.querySelector(`input[name="yt-sync-method"][value="${preferredMethod}"]`).checked = true;
   function updateSummary() {
+    updateQuality(format.value, quality);
     dialog.querySelector("#yt-dialog-media-summary").textContent = mediaDescription(format.value, quality.value);
-    quality.disabled = ["mp4", "webm"].includes(format.value);
     const method = dialog.querySelector('input[name="yt-sync-method"]:checked').value;
     dialog.querySelector("#yt-dialog-method-summary").textContent = method === "api" ? "YouTube APIで取得します。" : method === "url-switch" ? "限定公開に変更して共有URLで取得します。" : "共有URLで取得します（API不要）。";
   }
@@ -730,9 +732,8 @@ function updateSyncCard(card, sync) {
   const lastSynced = sync.last_synced ? new Date(sync.last_synced).toLocaleString("ja-JP", {year:"numeric", month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit"}) : "未同期";
   const progress = sync.track_count ? `${sync.downloaded_count}/${sync.track_count} 曲ダウンロード済み` : "トラックなし";
   setText(card.querySelector(".yt-sync-progress"), `${progress} · 最終同期: ${lastSynced}`);
-  setText(card.querySelector(".yt-sync-format"), ["mp4", "webm"].includes(sync.audio_format)
-    ? `${sync.audio_format.toUpperCase()} (動画)`
-    : `${sync.audio_format.toUpperCase()} / ${sync.audio_quality === "best" ? "Best" : sync.audio_quality + "kbps"}`);
+  setText(card.querySelector(".yt-sync-format"), "今後の保存設定　" + mediaDescription(sync.audio_format, sync.audio_quality));
+  card.querySelector(".redownload-playlist").hidden = !isAudio(sync.audio_format) || !sync.track_count;
   const toggle = card.querySelector(".yt-sync-toggle-btn");
   toggle.dataset.enabled = String(sync.enabled);
   if (!toggle.dataset.busy) toggle.textContent = sync.enabled ? "一時停止" : "再開";
@@ -777,9 +778,7 @@ function syncCardHTML(sync) {
           <span class="yt-sync-name">${escHtml(sync.playlist_name)}</span>
         </div>
         <div class="yt-sync-caption"><span class="${sourceBadgeClass} yt-sync-source">${sourceLabel}</span><span class="yt-sync-meta yt-sync-progress">${progress} · 最終同期: ${lastSynced}</span></div>
-        <div class="yt-sync-meta yt-sync-format">${["mp4", "webm"].includes(sync.audio_format)
-          ? `${sync.audio_format.toUpperCase()} (動画)`
-          : `${sync.audio_format.toUpperCase()} / ${sync.audio_quality === "best" ? "Best" : sync.audio_quality + "kbps"}`}</div>
+        <div class="yt-sync-meta yt-sync-format"></div>
       </div>
       <div class="yt-sync-actions">
         <button class="btn btn-primary yt-sync-now-btn" data-id="${sync.id}" title="今すぐ同期">同期</button>
@@ -823,7 +822,17 @@ function prepareSyncDetails(card, sync) {
   detailStatus.className = "yt-list-feedback yt-sync-detail-status";
   detailStatus.setAttribute("role", "status");
   detailStatus.setAttribute("aria-live", "polite");
-  drawer.append(card.querySelector(".yt-sync-format"), controls, detailStatus, card.querySelector(".yt-sync-error-section"), card.querySelector(".yt-tracks-toggle"), card.querySelector(".yt-sync-tracks"));
+  const media = document.createElement("div");
+  media.className = "sync-media";
+  const redownload = document.createElement("button");
+  redownload.type = "button";
+  redownload.className = "text-button redownload-playlist";
+  redownload.textContent = "保存済みの曲を再取得";
+  redownload.addEventListener("click", () => {
+    openRedownload({playlist: syncRecords.get(String(sync.id)) || sync});
+  });
+  media.append(card.querySelector(".yt-sync-format"), redownload);
+  drawer.append(media, controls, detailStatus, card.querySelector(".yt-sync-error-section"), card.querySelector(".yt-tracks-toggle"), card.querySelector(".yt-sync-tracks"));
   card.append(drawer);
   actions.append(open);
   const close = () => {
@@ -977,8 +986,13 @@ function renderSyncTrackRows(tracks, container) {
         item = document.createElement("div");
         item.className = "yt-track-item";
         item.dataset.trackId = String(t.id);
-        item.innerHTML = `<div class="track-thumb-placeholder">♪</div><div class="track-info"><div class="track-title"><span class="yt-id-badge">#${t.id}</span> <span class="yt-track-title"></span></div><div class="track-artist"></div><div class="yt-track-errors"></div></div><div class="yt-track-right"><span class="status-badge"></span><span class="track-duration"></span></div>`;
+        item.innerHTML = `<div class="track-thumb-placeholder">♪</div><div class="track-info"><div class="track-title"><span class="yt-id-badge">#${t.id}</span> <span class="yt-track-title"></span></div><div class="track-artist"></div><div class="saved-media"></div><div class="yt-track-errors"></div></div><div class="yt-track-right"><span class="status-badge"></span><span class="track-duration"></span><button type="button" class="text-button redownload-track">再取得</button></div>`;
         item.addEventListener("click", event => {
+          if (event.target.closest(".redownload-track")) {
+            event.stopPropagation();
+            openRedownload({track: trackValues.get(item), sync: true});
+            return;
+          }
           const button = event.target.closest(".yt-track-error-btn");
           if (button) {
             event.stopPropagation();
@@ -992,6 +1006,10 @@ function renderSyncTrackRows(tracks, container) {
       trackValues.set(item, t);
       setText(item.querySelector(".yt-track-title"), t.title);
       setText(item.querySelector(".track-artist"), t.artist || "");
+      setText(item.querySelector(".saved-media"), fileDescription(t));
+      const redownload = item.querySelector(".redownload-track");
+      redownload.hidden = !isAudio(t.file_format) || !["complete", "failed"].includes(t.status);
+      redownload.setAttribute("aria-label", t.title + "を再取得");
       item.style.cursor = t.stream_url ? "pointer" : "";
       let thumb = item.firstElementChild;
       if (t.thumbnail_url) {

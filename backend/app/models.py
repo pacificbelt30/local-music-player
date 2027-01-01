@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -67,6 +67,10 @@ class PlaylistSyncTrack(Base):
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending/downloading/complete/failed/removed
     file_path: Mapped[str | None] = mapped_column(Text)
     file_format: Mapped[str | None] = mapped_column(String(10))
+    # Null on pre-existing files. Targets and measured averages are different.
+    file_quality: Mapped[str | None] = mapped_column(String(10))
+    file_bitrate_kbps: Mapped[int | None] = mapped_column(Integer)
+    fallback_from: Mapped[str | None] = mapped_column(String(10))
     file_size_bytes: Mapped[int | None] = mapped_column(Integer)
     thumbnail_path: Mapped[str | None] = mapped_column(Text)
     error_message: Mapped[str | None] = mapped_column(Text)
@@ -74,6 +78,8 @@ class PlaylistSyncTrack(Base):
     downloaded_at: Mapped[datetime | None] = mapped_column(DateTime)
     started_at: Mapped[datetime | None] = mapped_column(DateTime)
     celery_task_id: Mapped[str | None] = mapped_column(String(64))
+    # A one-time replacement keeps the selected options across worker restarts/retries.
+    audio_request: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
 
     removed_at: Mapped[datetime | None] = mapped_column(DateTime)
     keep_local: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -101,7 +107,7 @@ class UrlSource(Base):
     canonical_url: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
     url_type: Mapped[str] = mapped_column(String(20), nullable=False)  # video/playlist/channel
     audio_format: Mapped[str] = mapped_column(String(10), default="mp3")  # audio: mp3/flac/aac/ogg/m4a, video: mp4/webm
-    audio_quality: Mapped[str] = mapped_column(String(10), default="192")  # best/192/320
+    audio_quality: Mapped[str] = mapped_column(String(10), default="192")
     title: Mapped[str | None] = mapped_column(Text)
     added_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     profile_id: Mapped[int | None] = mapped_column(Integer)
@@ -126,6 +132,8 @@ class DownloadJob(Base):
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending/downloading/complete/failed/skipped
     progress_pct: Mapped[float] = mapped_column(Float, default=0.0)
     celery_task_id: Mapped[str | None] = mapped_column(String(64))
+    # A one-time replacement keeps the selected options across worker restarts/retries.
+    audio_request: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     error_message: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     started_at: Mapped[datetime | None] = mapped_column(DateTime)
@@ -145,6 +153,10 @@ class Track(Base):
     duration_secs: Mapped[int | None] = mapped_column(Integer)
     file_path: Mapped[str] = mapped_column(Text, nullable=False)
     file_format: Mapped[str | None] = mapped_column(String(10))
+    # Null on pre-existing files. Targets and measured averages are different.
+    file_quality: Mapped[str | None] = mapped_column(String(10))
+    file_bitrate_kbps: Mapped[int | None] = mapped_column(Integer)
+    fallback_from: Mapped[str | None] = mapped_column(String(10))
     file_size_bytes: Mapped[int | None] = mapped_column(Integer)
     thumbnail_path: Mapped[str | None] = mapped_column(Text)
     added_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

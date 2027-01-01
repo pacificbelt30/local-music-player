@@ -752,3 +752,38 @@ test('polling does not overwrite a pending pause and keeps the list through tran
   state.handlers.delete('GET /api/v1/youtube/syncs');await state.poll();
   assert.equal(state.doc.getElementById('yt-sync-list-status').textContent,'');
 });
+
+test('playlist drawer previews all saved songs or a single track while keeping current sync defaults', async t => {
+  const state = await setup(t);
+  const path = "POST /api/v1/workspace/redownload/preview";
+  state.handlers.set(path, payload => ({
+    options:payload,token:"test",redownload_count:1,library_count:0,existing_bytes:17836,
+  }));
+  state.handlers.set("GET /api/v1/youtube/syncs/1/tracks/page", () => [
+    {...track(),status:"complete",error_message:null,file_format:"flac",file_quality:"best",stream_url:"/music"},
+    {...track(12),status:"complete",error_message:null,file_format:"mp4"},
+  ]);
+  const card = state.doc.querySelector(".yt-sync-card");
+  card.querySelector(".yt-sync-detail-btn").click();
+  const before = state.count("GET /api/v1/youtube/syncs");
+  card.querySelector(".redownload-playlist").click();
+  state.doc.querySelector(".redownload-preview").click();
+  await until(() => !state.doc.querySelector(".redownload-apply").hidden);
+  const first = state.calls.find(c => c.key===path).body;
+  assert.deepEqual(first.sync_ids,[1]);
+  assert.equal(first.library,undefined);
+  assert.match(state.doc.querySelector(".redownload-result").textContent,/17.4 KB/);
+  state.doc.querySelector(".redownload-close").click();
+  card.querySelector(".yt-tracks-toggle").click();
+  await until(() => card.querySelectorAll(".yt-track-item").length===2);
+  const [one,two] = card.querySelectorAll(".yt-track-item");
+  assert.equal(two.querySelector(".redownload-track").hidden,true);
+  one.querySelector(".redownload-track").click();
+  assert.match(state.doc.querySelector(".redownload-single").textContent,/FLAC/);
+  state.doc.querySelector(".redownload-preview").click();
+  await until(() => state.count(path)===2);
+  assert.deepEqual(state.calls.filter(c => c.key===path)[1].body.sync_track_ids,[10]);
+  assert.equal(state.count("GET /api/v1/youtube/syncs"),before);
+  assert.equal(state.count("PATCH /api/v1/youtube/syncs/1"),0);
+  assert.equal(state.count("POST /api/v1/workspace/redownload/apply"),0);
+});

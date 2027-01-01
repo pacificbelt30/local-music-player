@@ -389,3 +389,72 @@ test("a video added through the unified entry updates downloads and links to the
   assert.equal(updated, 1);
   assert.equal(document.querySelector(".intake-outcomes a").hash, "#downloads");
 });
+
+test("edit the built-in sound profile, copy it or restore it without changing a playlist", async (t) => {
+  const s = await setup(t);
+  const builtin = { ...profile(-2), builtin: true, name: "音質優先", audio_format: "flac", audio_quality: "best" };
+  s.state.profiles = [builtin];
+  s.state.handlers.set("POST /profiles", (values) => ({id: 4, ...values}));
+  s.state.handlers.set("PUT /profiles/-2", (values) => {
+    const changed = {...builtin, ...values, customized:true};
+    s.state.profiles = [changed];
+    return changed;
+  });
+  s.state.handlers.set("POST /profiles/-2/reset", () => {
+    s.state.profiles = [builtin];
+    return builtin;
+  });
+  const form = document.querySelector(".profile-editor form");
+  const save = () => form.dispatchEvent(new s.dom.window.Event("submit", {cancelable:true}));
+  const button = label => [...document.querySelectorAll(".profile-row button")].find(b => b.textContent === label);
+  form.elements.namedItem("name").value = "new";
+  save();
+  await until(() => button("コピーして編集"));
+  const fmt = form.elements.namedItem("audio_format");
+  const quality = form.elements.namedItem("audio_quality");
+  const name = form.elements.namedItem("name");
+  button("編集").click();
+  assert.equal(name.readOnly, true);
+  assert.equal(quality.disabled, true);
+  assert.equal(quality.value, "best");
+  fmt.value = "mp3";
+  fmt.dispatchEvent(new s.dom.window.Event("change"));
+  assert.equal(quality.disabled, false);
+  quality.value = "256";
+  save();
+  await until(() => button("初期値に戻す"));
+  assert.equal(s.state.calls.find(c => c.method==="PUT").body.audio_quality, "256");
+  assert.match(document.querySelector(".profile-row").textContent, /MP3 · 256 kbps/);
+  button("初期値に戻す").click();
+  await until(() => !button("初期値に戻す"));
+  assert.equal(fmt.value, "flac");
+  assert.equal(quality.disabled, true);
+  button("コピーして編集").click();
+  assert.equal(name.readOnly, false);
+  assert.equal(name.value, "音質優先（コピー）");
+  assert.equal(s.count("POST", "/profiles/apply"), 0);
+  assert.equal(s.count("POST", "/profiles/-2/reset"), 1);
+});
+
+test("changing the selection invalidates a delayed redownload preview", async (t) => {
+  const s = await setup(t);
+  let resolve;
+  s.state.handlers.set("POST /profiles/1/preview", () =>
+    new Promise((done) => { resolve = done; }),
+  );
+  const button = (label) =>
+    [...document.querySelectorAll("button")].find((b) => b.textContent === label);
+  button("既存同期へ適用").click();
+  await until(() => document.querySelector(".profile-targets input"));
+  const item = document.querySelector(".profile-targets input");
+  item.click();
+  const check = button("変更内容と再取得量を確認");
+  check.click();
+  await until(() => resolve);
+  item.click();
+  resolve({ token: "b".repeat(32), sync_count: 1, redownload_count: 3, existing_bytes: 600 });
+  await until(() => !check.disabled);
+  assert.equal(button("この内容で適用・再取得"), undefined);
+  assert.equal(document.querySelector(".profile-apply-result").textContent, "");
+  assert.equal(s.count("POST", "/profiles/apply"), 0);
+});

@@ -15,6 +15,7 @@ from app.config import settings
 from app.database import get_db
 from app.models import DownloadJob
 from app.schemas import DownloadJobResponse
+from app.services.download_queue import dispatch, reserve
 
 router = APIRouter(prefix="/queue", tags=["queue"])
 _redis = redis_lib.from_url(settings.redis_url, decode_responses=True)
@@ -170,6 +171,33 @@ def cancel_job(job_id: int, db: Session = Depends(get_db)):
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
+    if job.audio_request:
+        # Cancel the replacement only. Keep the original source's completed job
+        # so the next scheduled sync cannot inadvertently overwrite the song.
+        task_id = job.celery_task_id
+        active = job.status in _ACTIVE_STATUSES
+        restored = db.query(DownloadJob).filter(
+            DownloadJob.id == job_id, DownloadJob.celery_task_id == task_id,
+            DownloadJob.audio_request.isnot(None),
+        ).update({
+            "audio_request": None, "celery_task_id": None, "status": "complete",
+            "progress_pct": 100.0, "error_message": None, "started_at": None,
+            "finished_at": datetime.now(timezone.utc),
+        }, synchronize_session=False)
+        if not restored:
+            db.rollback()
+            raise HTTPException(409, "ジョブの状態が変わりました")
+        db.commit()
+        if task_id and active:
+            from app.tasks.celery_app import celery_app
+            try:
+                # The worker checks the attempt ID again before publishing.
+                # Let it discard its own temporary files if already running.
+                celery_app.control.revoke(task_id, terminate=False)
+            except Exception:
+                logger.warning("Could not revoke canceled replacement %s", job_id, exc_info=True)
+        return
+
     if job.celery_task_id and job.status in ("pending", "downloading"):
         from app.tasks.celery_app import celery_app
         celery_app.control.revoke(job.celery_task_id, terminate=True)
@@ -186,17 +214,16 @@ def retry_job(job_id: int, db: Session = Depends(get_db)):
     if job.status not in ("failed", "skipped"):
         raise HTTPException(status_code=409, detail="Job is not in a failed/skipped state")
 
-    from app.tasks.download import download_track
-    job.status = "pending"
-    job.error_message = None
-    job.progress_pct = 0.0
-    job.created_at = datetime.now(timezone.utc)
-    job.started_at = None
-    job.finished_at = None
-    db.flush()
-
-    task = download_track.apply_async(args=[job.id])
-    job.celery_task_id = task.id
+    claimed = db.query(DownloadJob).filter(
+        DownloadJob.id == job_id, DownloadJob.status.in_(("failed", "skipped")),
+        DownloadJob.celery_task_id == job.celery_task_id,
+    ).update({"status": "pending"}, synchronize_session=False)
+    if not claimed:
+        db.rollback()
+        raise HTTPException(409, "ジョブの状態が変わりました")
+    task_id = reserve(job)
     db.commit()
+    if dispatch(db, [("library", job_id, task_id)]):
+        raise HTTPException(503, "ダウンロードをキューに登録できませんでした")
     db.refresh(job)
     return job

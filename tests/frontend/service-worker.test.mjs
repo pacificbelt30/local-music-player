@@ -15,7 +15,7 @@ function worker(fetch) {
     URL, Request, Response, JSON, fetch,
     caches: {
       open: async () => ({addAll: async requests => installed.push(...requests), put: async () => {}}),
-      keys: async () => ['lmp-v14', 'lmp-v17', 'lmp-v18', 'other-app'],
+      keys: async () => ['lmp-v18', 'lmp-v19', 'lmp-v20', 'other-app'],
       delete: async key => deleted.push(key),
       match: async (_, options) => { lookups.push(options?.cacheName); },
     },
@@ -55,7 +55,7 @@ test('activation removes previous player shells and keeps the current and unrela
   let activation;
   handlers.get('activate')({waitUntil: promise => activation = promise});
   await activation;
-  assert.deepEqual(deleted, ['lmp-v14', 'lmp-v17']);
+  assert.deepEqual(deleted, ['lmp-v18', 'lmp-v19']);
 });
 
 test('the player fetches shell assets from its own active cache only', async () => {
@@ -63,7 +63,7 @@ test('the player fetches shell assets from its own active cache only', async () 
   let response;
   handlers.get('fetch')({request: new Request('https://music.home.arpa/'), respondWith: promise => response = promise});
   assert.equal(await (await response).text(), 'fresh');
-  assert.deepEqual(lookups, ['lmp-v18']);
+  assert.deepEqual(lookups, ['lmp-v20']);
 });
 
 test('the shell cache includes the new workspace workflow module',()=>{
@@ -71,5 +71,5 @@ test('the shell cache includes the new workspace workflow module',()=>{
 });
 
 test('the cached shell contains the entry point and lazy-loading and track-page modules',()=>{
-  for(const name of ['app.js','sync-tracks.js','panel-lifecycle.js'])assert.ok(source.includes('/js/'+name));
+  for(const name of ['app.js','sync-tracks.js','panel-lifecycle.js','redownload.js'])assert.ok(source.includes('/js/'+name));
 });

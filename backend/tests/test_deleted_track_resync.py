@@ -1,6 +1,6 @@
 """Deleting a library file must not permanently suppress its next sync."""
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 import pytest
 
@@ -34,13 +34,13 @@ def test_deleted_file_is_requeued_once_on_next_resolution(client, db, tmp_path):
     assert not (tmp_path/"restore.mp3").exists()
     with patch("app.tasks.download.SessionLocal", return_value=db), \
          patch("app.tasks.download.ytdlp_service.resolve_url", return_value=[{"id": "restore"}, {"id": "restore"}]), \
-         patch("app.tasks.download.download_track.apply_async", return_value=MagicMock(id="restored-attempt")) as dispatch:
+         patch("app.tasks.download.download_track.apply_async") as dispatch:
         resolve_url.apply(args=[source_id], throw=True)
     assert db.query(DownloadJob).count() == 1
     job = db.get(DownloadJob, job_id)
-    dispatch.assert_called_once_with(args=[job_id], countdown=0)
+    dispatch.assert_called_once_with(args=[job_id], task_id=job.celery_task_id, retry=False)
     assert job.status == "pending"
-    assert job.celery_task_id == "restored-attempt"
+    assert job.celery_task_id
     assert job.progress_pct == 0
     assert job.started_at is None and job.finished_at is None
     assert (datetime.now(timezone.utc)-job.created_at.replace(tzinfo=timezone.utc)).total_seconds() < 10

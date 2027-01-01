@@ -6,7 +6,7 @@ from typing import Literal
 from app.database import get_db
 from app.models import AppSetting
 from app.tasks.scheduler import DEFAULTS
-from app.schemas import MediaFormat, AudioQuality
+from app.schemas import MediaFormat, AudioQuality, FlacFallback
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -18,6 +18,8 @@ class SyncSettings(BaseModel):
     removed_track_retention_days: int = 7
     default_audio_format: MediaFormat = "mp3"
     default_audio_quality: AudioQuality = "192"
+    flac_fallback: FlacFallback = "none"
+    flac_fallback_quality: AudioQuality = "320"
     account_playlist_method: Literal["url", "api"] = "url"
     url_sync_interval_minutes: int
     youtube_sync_interval_minutes: int
@@ -49,6 +51,8 @@ class SyncSettingsUpdate(BaseModel):
     removed_track_retention_days: int | None = Field(default=None, ge=1, le=90)
     default_audio_format: MediaFormat | None = None
     default_audio_quality: AudioQuality | None = None
+    flac_fallback: FlacFallback | None = None
+    flac_fallback_quality: AudioQuality | None = None
     account_playlist_method: Literal["url", "api"] | None = None
     url_sync_interval_minutes: int | None = None
     youtube_sync_interval_minutes: int | None = None
@@ -106,9 +110,13 @@ def _read(db: Session) -> SyncSettings:
         row = db.get(AppSetting, key)
         return row.value if row else DEFAULTS[key]
 
+    audio_format = get("default_audio_format")
     return SyncSettings(
-        removed_track_retention_days=int(get("removed_track_retention_days")),        default_audio_format=get("default_audio_format"),
-        default_audio_quality=get("default_audio_quality"),
+        removed_track_retention_days=int(get("removed_track_retention_days")),
+        default_audio_format=audio_format,
+        default_audio_quality="best" if audio_format == "flac" else get("default_audio_quality"),
+        flac_fallback=get("flac_fallback"),
+        flac_fallback_quality=get("flac_fallback_quality"),
         account_playlist_method=get("account_playlist_method"),
         url_sync_interval_minutes=int(get("url_sync_interval_minutes")),
         youtube_sync_interval_minutes=int(get("youtube_sync_interval_minutes")),

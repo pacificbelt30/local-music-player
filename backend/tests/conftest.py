@@ -78,3 +78,15 @@ def isolated_task_leases():
          patch("app.tasks.sync_playlist._redis.exists", return_value=False), \
          patch("app.tasks.download._redis.lock", side_effect=lambda *a, **k: MagicMock()):
         yield
+
+
+@pytest.fixture
+def staged_download():
+    """Return a worker adapter that creates its declared output inside staging."""
+    def make(metadata):
+        def download(*, base_path, audio_format, **kwargs):
+            path = base_path / f"fixture.{audio_format}"
+            path.write_bytes(b"example")
+            return {**metadata, "file_path": str(path), "file_format": audio_format}
+        return download
+    return make

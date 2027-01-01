@@ -209,3 +209,69 @@ def test_large_sync_details_use_bounded_pages_and_search_on_real_database(stack)
     assert selected['total']>0
     assert all('99' in t['title'] and t['status']=='failed' for t in selected['items'])
     assert len(stack.request('GET',f'/youtube/syncs/{sid}/tracks'))==6000
+
+
+def test_replace_saved_music_and_fallback_in_real_worker(stack):
+    request = stack.request
+    root = "/workspace/redownload"
+    song = "local-tone1"
+    sync_song = "playlist-tone"
+    saved = request("GET", "/settings")
+    request("PATCH", "/settings", {
+        "default_audio_format": "mp3", "default_audio_quality": "128",
+        "flac_fallback": "mp3", "flac_fallback_quality": "256",
+    })
+    try:
+        stack.remote("PLquality", [sync_song])
+        sync = stack.add("PLquality")
+        request("POST", "/urls", {"url": "https://youtu.be/" + song, "sync_enabled": False})
+        track = wait(lambda: next((t for t in request("GET", "/tracks") if t["youtube_id"] == song), None))
+        url = "/tracks/" + str(track["id"])
+        wait(lambda: stack.tracks(sync) and stack.tracks(sync)[0]["status"] == "complete")
+        item = stack.tracks(sync)[0]
+        assert track["file_bitrate_kbps"] == item["file_bitrate_kbps"] == 128
+        request("PATCH", url, {"title": "編集済みの曲", "artist": "Local"})
+        targets = {"track_ids": [track["id"]], "sync_ids": [sync["id"]]}
+        settings = {**targets, "audio_format": "mp3", "audio_quality": "320"}
+        plan = request("POST", root + "/preview", settings)
+        assert plan["redownload_count"] == 2 and plan["existing_bytes"] > 0
+        directory = stack.root / "downloads"
+        before = {path: path.read_bytes() for vid in (song, sync_song) for path in directory.rglob(vid + ".mp3")}
+        assert len(before) == 2
+        gate = stack.hold(song)
+        apply = {"token": plan["token"]}
+        result = request("POST", root + "/apply", apply)
+        assert result == {"queued": 2, "dispatch_errors": 0}
+        assert request("POST", root + "/apply", apply) == result
+        wait(lambda: request("GET", url)["redownload_status"] == "downloading")
+        old = next(path for path in before if path.stem == song)
+        assert old.read_bytes() == before[old]
+        gate.unlink()
+        wait(lambda: request("GET", url)["file_bitrate_kbps"] == 320 and
+             stack.tracks(sync)[0]["file_bitrate_kbps"] == 320)
+        assert all(path.stat().st_size > len(contents) for path, contents in before.items())
+        assert request("POST", root + "/preview", settings)["same_count"] == 2
+        assert stack.starts(song) == stack.starts(sync_song) == 2
+        (stack.root / "fixtures" / ("no-flac-" + sync_song)).touch()
+        plan = request("POST", root + "/preview", {**targets, "audio_format": "flac", "audio_quality": "best"})
+        assert plan["options"]["flac_fallback"] == "mp3"
+        request("POST", root + "/apply", {"token": plan["token"]})
+        wait(lambda: request("GET", url)["file_format"] == "flac" and
+             stack.tracks(sync)[0]["fallback_from"] == "flac")
+        new = request("GET", url)
+        assert new["title"] == "編集済みの曲" and new["artist"] == "Local"
+        assert new["redownload_status"] is None and new["file_quality"] == "best"
+        assert old.is_file() and old.with_suffix(".flac").read_bytes().startswith(b"fLaC")
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(new["download_url"], timeout=5) as file:
+            assert file.read(4) == b"fLaC" and file.headers["Content-Type"] == "audio/flac"
+            assert "filename*=UTF-8''" in file.headers["Content-Disposition"]
+        fallback = stack.tracks(sync)[0]
+        assert fallback["file_format"] == "mp3" and fallback["file_bitrate_kbps"] == 256
+        assert fallback["id"] == item["id"] and fallback["file_quality"] == "256"
+        assert not list(directory.rglob(sync_song + ".flac"))
+        unchanged = next(s for s in request("GET", "/youtube/syncs") if s["id"] == sync["id"])
+        assert unchanged["audio_quality"] == "128" and unchanged["audio_format"] == "mp3"
+    finally:
+        request("PATCH", "/settings", {key: saved[key] for key in (
+            "default_audio_quality", "default_audio_format", "flac_fallback", "flac_fallback_quality",
+        )})

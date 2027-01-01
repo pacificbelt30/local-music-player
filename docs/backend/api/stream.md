@@ -25,7 +25,8 @@ Range: bytes=1048576-2097151
 | 条件 | ステータス | 説明 |
 |------|-----------|------|
 | Range なし | `200 OK` | ファイル全体をストリーミング |
-| Range あり | `206 Partial Content` | 指定バイト範囲のみ返却 |
+| 有効な Range あり | `206 Partial Content` | 指定バイト範囲のみ返却 |
+| 無効な範囲、差し替え後のサイズを超える開始位置 | `416 Range Not Satisfiable` | `Content-Range` に現在のサイズを返却 |
 
 **レスポンスヘッダー**
 
@@ -33,7 +34,7 @@ Range: bytes=1048576-2097151
 Content-Type: audio/mpeg
 Accept-Ranges: bytes
 Content-Length: 5120000
-Cache-Control: public, max-age=3600
+Cache-Control: private, no-cache
 Content-Range: bytes 1048576-2097151/5120000  (Range リクエスト時のみ)
 ```
 
@@ -107,10 +108,10 @@ Cache-Control: public, max-age=86400
 **レスポンスヘッダー（追加）**
 
 ```
-Content-Disposition: attachment; filename="Never Gonna Give You Up.mp3"
+Content-Disposition: attachment; filename*=UTF-8''Never%20Gonna%20Give%20You%20Up.mp3
 ```
 
-ファイル名は `{title}.{file_format}` の形式。ダブルクォートはシングルクォートにエスケープされます。
+ファイル名は `{title}.{file_format}` の形式。日本語や空白などを含む場合はUTF-8でエンコードした `filename*` を使用します。再取得後もURLが変わらないため、音声は利用時にサーバーへ再確認します。
 
 **エラー**
 
@@ -126,7 +127,7 @@ Content-Disposition: attachment; filename="Never Gonna Give You Up.mp3"
 CHUNK_SIZE = 1024 * 1024  # 1 MB
 ```
 
-1 MB ずつ非同期で読み込み（`aiofiles`）してストリーミングします。
+1 MB ずつ非同期で読み込み（`aiofiles`）してストリーミングします。同形式の再取得でパスが変わらない場合も、各リクエストは開始時に開いたファイルからサイズとデータを読み取ります。差し替えの前に始まったリクエストは元のファイルを最後まで読み取れます。
 
 ### Range リクエスト処理
 

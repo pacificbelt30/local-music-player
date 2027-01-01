@@ -8,6 +8,8 @@ DEFAULTS = {
     "removed_track_retention_days": "7",
     "default_audio_format": "mp3",
     "default_audio_quality": "192",
+    "flac_fallback": "none",
+    "flac_fallback_quality": "320",
     "account_playlist_method": "url",
     "url_sync_interval_minutes": "60",
     "youtube_sync_interval_minutes": "60",

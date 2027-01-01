@@ -119,3 +119,53 @@ test('failed initial settings load disables saving and can be retried',async t=>
   assert.equal(s.form.querySelector('[type="submit"]').disabled,true);
   document.querySelector('#download-preferences-retry').click();await s.ready();assert.equal(s.field('default_audio_format').value,'m4a');
 });
+
+test('audio presets, bitrate list and opt-in FLAC fallback persist only after saving', async t => {
+  const s = await setup(t);
+  const quality = s.field("default_audio_quality");
+  const fallback = s.field("flac_fallback_quality");
+  assert.deepEqual([...quality.options].map(o => o.value), ["96","128","160","192","224","256","320","best"]);
+  assert.equal(fallback.disabled, true);
+  assert.equal(fallback.value, "320");
+  const preset = document.querySelector('.audio-presets [data-quality="320"]');
+  preset.click();
+  assert.equal(quality.value, "320");
+  assert.equal(s.field("default_audio_format").value, "mp3");
+  assert.equal(preset.getAttribute("aria-pressed"), "true");
+  document.querySelector('.audio-presets [data-format="flac"]').click();
+  assert.equal(quality.value, "best");
+  assert.equal(quality.disabled, true);
+  assert.match(document.querySelector("#audio-quality-hint").textContent, /戻らず/);
+  s.change("flac_fallback", "mp3");
+  assert.equal(fallback.disabled, false);
+  s.change("flac_fallback_quality", "256");
+  assert.equal(s.writes.length, 0);
+  s.submit();
+  await s.ready();
+  assert.deepEqual(s.writes, [{
+    default_audio_format:"flac", default_audio_quality:"best", account_playlist_method:"api",
+    flac_fallback:"mp3", flac_fallback_quality:"256",
+  }]);
+  assert.equal(currentDownloadPreferences().flac_fallback_quality, "256");
+  s.change("default_audio_format", "aac");
+  assert.equal(quality.disabled, false);
+  s.change("default_audio_quality", "224");
+  s.change("default_audio_format", "flac");
+  s.change("default_audio_format", "aac");
+  assert.equal(quality.value, "224");
+  s.change("flac_fallback", "none");
+  assert.equal(fallback.disabled, true);
+});
+
+test("settings open one-time re-download with the selected format, without changing defaults", async t => {
+  const s = await setup(t);
+  document.querySelector('.audio-presets [data-quality="320"]').click();
+  document.querySelector("#redownload-open").click();
+  const dialog = document.querySelector(".redownload-dialog");
+  assert.equal(dialog.querySelector('[name=audio_format]').value, "mp3");
+  assert.equal(dialog.querySelector('[name=audio_quality]').value, "320");
+  assert.equal(dialog.querySelector(".redownload-preview").disabled, true);
+  dialog.querySelector(".redownload-close").click();
+  assert.equal(document.querySelector(".redownload-dialog"), null);
+  assert.equal(s.writes.length, 0);
+});

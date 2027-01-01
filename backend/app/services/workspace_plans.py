@@ -13,20 +13,31 @@ def fingerprint(value):
     return sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def plan_key(kind, token):
+    # Recovery scans "plan:" for incomplete imports. Keep one-off audio
+    # confirmations out of that scan and expire them independently.
+    return ("redownload:" if kind == "redownload" else "plan:") + token
+
+
 def save_plan(db, kind, details):
+    if kind == "redownload":
+        db.query(AppSetting).filter(
+            AppSetting.key.like("redownload:%"),
+            AppSetting.updated_at < datetime.now(timezone.utc) - timedelta(days=1),
+        ).delete(synchronize_session=False)
     token = uuid4().hex
     data = {
         "kind": kind,
         "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat(),
         **details,
     }
-    db.add(AppSetting(key="plan:" + token, value=json.dumps(data, ensure_ascii=False)))
+    db.add(AppSetting(key=plan_key(kind, token), value=json.dumps(data, ensure_ascii=False)))
     db.commit()
     return token, data
 
 
 def get_plan(db, token, kind):
-    row = db.get(AppSetting, "plan:" + token)
+    row = db.get(AppSetting, plan_key(kind, token))
     if row is None:
         raise HTTPException(404, "確認結果がありません。もう一度確認してください")
     data = json.loads(row.value)

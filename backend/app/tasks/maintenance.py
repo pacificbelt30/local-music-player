@@ -1,6 +1,8 @@
 """Celery tasks that re-process already-downloaded library content."""
 from app.database import SessionLocal
 from app.models import AppSetting, DownloadJob, PlaylistSyncTrack, Track
+from app.services.download_preferences import audio_options
+from app.services.download_queue import dispatch, reserve
 from app.services.ytdlp_service import VIDEO_FORMATS
 from app.tasks.celery_app import celery_app
 
@@ -12,35 +14,29 @@ def requeue_silence_trim_changed() -> None:
     filter only runs at download time, not against already-saved files).
     Video tracks are skipped since the filter never applies to them.
     """
-    from app.tasks.download import download_track
     from app.tasks.sync_playlist import enqueue_playlist_track
 
     db = SessionLocal()
     try:
-        jobs = db.query(DownloadJob).filter(DownloadJob.status == "complete").all()
-        jobs_to_requeue = []
-        for job in jobs:
-            track = db.query(Track).filter_by(youtube_id=job.youtube_id).first()
-            if track and track.file_format in VIDEO_FORMATS:
+        jobs = db.query(DownloadJob, Track).join(
+            Track, DownloadJob.youtube_id == Track.youtube_id,
+        ).filter(DownloadJob.status == "complete").all()
+        attempts = []
+        for job, track in jobs:
+            if track.file_format in VIDEO_FORMATS:
                 continue
-            jobs_to_requeue.append(job)
-
-        for job in jobs_to_requeue:
-            job.status = "pending"
-            job.progress_pct = 0.0
-            job.error_message = None
+            attempts.append(("library", job.id, reserve(job)))
         db.commit()
+        dispatch(db, attempts)
 
-        for job in jobs_to_requeue:
-            task = download_track.apply_async(args=[job.id])
-            job.celery_task_id = task.id
-        if jobs_to_requeue:
-            db.commit()
-
-        sync_tracks = db.query(PlaylistSyncTrack).filter(PlaylistSyncTrack.status == "complete").all()
+        sync_tracks = db.query(PlaylistSyncTrack).filter_by(status="complete", excluded=False).all()
         sync_tracks_to_requeue = [t for t in sync_tracks if t.file_format not in VIDEO_FORMATS]
-
         for track in sync_tracks_to_requeue:
+            if track.file_quality and track.file_format:
+                track.audio_request = {
+                    "track_id": track.id,
+                    "options": audio_options(db, track.file_format, track.file_quality),
+                }
             track.status = "pending"
         if sync_tracks_to_requeue:
             db.commit()
@@ -90,9 +86,11 @@ def retrim_existing_silence_locally() -> None:
                 ffmpeg_threads,
                 ffmpeg_memory_limit_mb,
                 ffmpeg_concurrent_processes,
+                **({"audio_quality": track.file_quality} if track.file_quality else {}),
             )
             if new_size is not None:
                 track.file_size_bytes = new_size
+                track.file_bitrate_kbps = None
 
         sync_tracks = db.query(PlaylistSyncTrack).filter(PlaylistSyncTrack.status == "complete").all()
         for track in sync_tracks:
@@ -106,9 +104,11 @@ def retrim_existing_silence_locally() -> None:
                 ffmpeg_threads,
                 ffmpeg_memory_limit_mb,
                 ffmpeg_concurrent_processes,
+                **({"audio_quality": track.file_quality} if track.file_quality else {}),
             )
             if new_size is not None:
                 track.file_size_bytes = new_size
+                track.file_bitrate_kbps = None
 
         db.commit()
     finally:

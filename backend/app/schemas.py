@@ -7,7 +7,8 @@ from pydantic import BaseModel, field_validator, model_validator
 # "audio_format" fields also accept video containers (mp4/webm); the name is
 # kept for API/DB compatibility.
 MediaFormat = Literal["mp3", "flac", "aac", "ogg", "m4a", "mp4", "webm"]
-AudioQuality = Literal["best", "192", "320"]
+AudioQuality = Literal["best", "96", "128", "160", "192", "224", "256", "320"]
+FlacFallback = Literal["none", "mp3", "m4a", "aac", "ogg"]
 JobStatus = Literal["pending", "downloading", "complete", "failed", "skipped"]
 
 _YOUTUBE_HOSTS = {"youtube.com", "youtu.be"}
@@ -137,8 +138,12 @@ class TrackResponse(BaseModel):
     artist: str | None
     album: str | None
     duration_secs: int | None
+    file_quality: str | None = None
+    file_bitrate_kbps: int | None = None
+    fallback_from: str | None = None
     file_format: str | None
     file_size_bytes: int | None
+    redownload_status: str | None = None
     thumbnail_url: str | None = None
     stream_url: str | None = None
     download_url: str | None = None
@@ -361,6 +366,9 @@ class YoutubePlaylistSyncResponse(BaseModel):
 
 
 class PlaylistSyncTrackResponse(BaseModel):
+    file_quality: str | None = None
+    file_bitrate_kbps: int | None = None
+    fallback_from: str | None = None
     file_format: str | None = None
     file_size_bytes: int | None = None
     model_config = {"from_attributes": True}

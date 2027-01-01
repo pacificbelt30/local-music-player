@@ -46,8 +46,9 @@ class TestRequeueSilenceTrimChanged:
                 mock_task.return_value = MagicMock(id="task-1")
                 requeue_silence_trim_changed.apply()
 
-        mock_task.assert_called_once_with(args=[job_id])
         refreshed = db.get(DownloadJob, job_id)
+        assert refreshed.celery_task_id
+        mock_task.assert_called_once_with(args=[job_id], task_id=refreshed.celery_task_id, retry=False)
         assert refreshed.status == "pending"
         assert refreshed.progress_pct == 0.0
 
@@ -194,3 +195,25 @@ class TestRetrimExistingSilenceLocally:
 
         refreshed = db.get(Track, track_id)
         assert refreshed.file_size_bytes == original_size
+
+
+def test_requeue_preserves_custom_sync_audio_and_skips_excluded_tracks(db):
+    from app.tasks.maintenance import requeue_silence_trim_changed
+    item = _sync_track(db)
+    item.file_format = "ogg"
+    item.file_quality = "256"
+    other = PlaylistSyncTrack(
+        playlist_sync_id=item.playlist_sync_id, youtube_id="excluded", title="excluded",
+        file_format="mp3", file_quality="128", status="complete", excluded=True,
+    )
+    db.add(other)
+    db.commit()
+    item_id, other_id = item.id, other.id
+    with patch("app.tasks.maintenance.SessionLocal", return_value=db), \
+         patch("app.tasks.sync_playlist.download_playlist_sync_track.apply_async") as send:
+        requeue_silence_trim_changed.apply(throw=True)
+    assert send.call_count == 1
+    assert db.get(PlaylistSyncTrack, item_id).audio_request == {
+        "track_id": item_id, "options": {"audio_format":"ogg", "audio_quality":"256"},
+    }
+    assert db.get(PlaylistSyncTrack, other_id).status == "complete"

@@ -47,7 +47,7 @@ class TestUrlSourceCreate:
 
     def test_invalid_quality_raises(self):
         with pytest.raises(ValidationError):
-            UrlSourceCreate(url="https://youtu.be/abc", audio_quality="128")
+            UrlSourceCreate(url="https://youtu.be/abc", audio_quality="321")
 
 
 class TestTrackUpdate:

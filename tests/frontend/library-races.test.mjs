@@ -263,3 +263,34 @@ test("a deletion failure after search appears on the current matching row", asyn
   assert.equal(document.querySelector(".track-delete-feedback").hidden, false);
   assert.equal(document.querySelector(".retry-delete-track").hidden, false);
 });
+
+test("library follows replacement progress in place without polling the inactive panel", async t => {
+  const {pending} = await setup(t);
+  Object.defineProperty(document,"hidden",{value:false,configurable:true});
+  const row = {...track(25),file_format:"mp3",file_quality:"128"};
+  pending[0].resolve([row]);
+  await until(() => document.querySelector(".track-item"));
+  const original = document.querySelector(".track-item");
+  const panel = document.getElementById("right-panel");
+  document.dispatchEvent(new window.CustomEvent("library-redownload"));
+  await tick();
+  assert.equal(pending.length,1);
+  panel.classList.add("active");
+  document.dispatchEvent(new window.CustomEvent("workspace-navigation"));
+  await new Promise(resolve => setTimeout(resolve,10));
+  assert.equal(pending.length,2);
+  assert.deepEqual(pending[1].params.ids,[25]);
+  pending[1].resolve([{...row,redownload_status:"pending"}]);
+  await until(() => original.querySelector(".redownload-track").disabled);
+  assert.match(original.textContent,/再取得中/);
+  document.dispatchEvent(new window.CustomEvent("visibilitychange"));
+  await new Promise(resolve => setTimeout(resolve,10));
+  pending[2].resolve([{...row,file_quality:"320",redownload_status:null}]);
+  await until(() => !original.querySelector(".redownload-track").disabled);
+  assert.equal(document.querySelector(".track-item"),original);
+  assert.match(original.textContent,/320 kbps/);
+  assert.doesNotMatch(original.textContent,/再取得中/);
+  document.dispatchEvent(new window.CustomEvent("visibilitychange"));
+  await new Promise(resolve => setTimeout(resolve,10));
+  assert.equal(pending.length,3);
+});

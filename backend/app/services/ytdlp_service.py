@@ -1,3 +1,4 @@
+import json
 import math
 import os
 import shlex
@@ -85,22 +86,9 @@ def is_video_format(audio_format: str) -> bool:
     return audio_format in VIDEO_FORMATS
 
 
-def _postprocessors_for(audio_format: str, audio_quality: str) -> list[dict]:
-    if audio_format in VIDEO_FORMATS:
-        # Remux into the requested container when the merged download ends up
-        # in a different one (note: yt-dlp spells the key "preferedformat").
-        return [{"key": "FFmpegVideoRemuxer", "preferedformat": audio_format}]
-    if audio_format == "mp3":
-        return [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": audio_quality if audio_quality != "best" else "0"}]
-    if audio_format == "flac":
-        return [{"key": "FFmpegExtractAudio", "preferredcodec": "flac"}]
-    if audio_format == "aac":
-        return [{"key": "FFmpegExtractAudio", "preferredcodec": "aac"}]
-    if audio_format == "ogg":
-        return [{"key": "FFmpegExtractAudio", "preferredcodec": "vorbis"}]
-    if audio_format == "m4a":
-        return [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}]
-    return [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}]
+def _postprocessors_for(video_format: str) -> list[dict]:
+    # yt-dlp spells the option "preferedformat".
+    return [{"key": "FFmpegVideoRemuxer", "preferedformat": video_format}]
 
 
 def _silence_trim_filter(
@@ -135,14 +123,30 @@ def _silence_trim_filter(
     return ",".join(parts) if parts else None
 
 
-def _codec_args_for(audio_format: str) -> list[str]:
+def _codec_args_for(audio_format: str, quality: str | None = None) -> list[str]:
     if audio_format == "flac":
         return ["-codec:a", "flac"]
-    if audio_format in ("aac", "m4a"):
-        return ["-codec:a", "aac", "-b:a", "192k"]
-    if audio_format == "ogg":
-        return ["-codec:a", "libvorbis", "-q:a", "5"]
-    return ["-codec:a", "libmp3lame", "-q:a", "2"]
+    codec = {"aac": "aac", "m4a": "aac", "ogg": "libvorbis"}.get(audio_format, "libmp3lame")
+    args = ["-codec:a", codec]
+    if quality and quality != "best":
+        # High nominal rates are unsupported by the mono Vorbis encoder.
+        if codec == "libvorbis" and int(quality) >= 192:
+            args += ["-ac", "2"]
+        return [*args, "-b:a", f"{quality}k"]
+    if quality == "best":
+        return [*args, "-q:a", {"libmp3lame": "0", "aac": "4", "libvorbis": "10"}[codec]]
+    # Old library files have no stored quality. Keep the old trim defaults.
+    if codec == "aac":
+        return [*args, "-b:a", "192k"]
+    return [*args, "-q:a", "5" if codec == "libvorbis" else "2"]
+
+
+def _rate_filter(fmt, quality):
+    # MPEG-2 Layer III silently caps bitrate at 160 kbps. Low sample rates
+    # also restrict the Vorbis encoder. Let FFmpeg keep every compatible rate.
+    if quality and quality.isdigit() and (fmt == "ogg" or (fmt == "mp3" and int(quality) > 160)):
+        return "aresample,aformat=sample_rates=32000|44100|48000"
+    return None
 
 
 def retrim_audio_file(
@@ -153,6 +157,7 @@ def retrim_audio_file(
     ffmpeg_threads: int | None = None,
     ffmpeg_memory_limit_mb: int | None = None,
     ffmpeg_concurrent_processes: int | None = None,
+    audio_quality: str | None = None,
 ) -> int | None:
     """Re-apply the silence-trim filter directly to an already-downloaded audio
     file in place, without redownloading from YouTube. Only safe when the trim
@@ -168,13 +173,16 @@ def retrim_audio_file(
     if not path.exists():
         return None
 
+    rate_filter = _rate_filter(audio_format, audio_quality)
+    if rate_filter:
+        trim_filter += "," + rate_filter
     tmp_path = path.with_suffix(f".trim{path.suffix}")
     effective_threads = _effective_ffmpeg_threads(ffmpeg_threads)
     cmd = [
         "ffmpeg", "-y", "-i", str(path),
         "-threads", str(effective_threads if effective_threads >= 0 else 0),
         "-af", trim_filter,
-        *_codec_args_for(audio_format),
+        *_codec_args_for(audio_format, audio_quality),
         str(tmp_path),
     ]
     try:
@@ -204,7 +212,7 @@ def _download_postprocessor_args(
     silence_trim_end_secs: float,
     ffmpeg_threads: int | None = None,
     include_end_trim: bool = True,
-    audio_format: str = "mp3",
+    rate_filter: str | None = None,
 ) -> list[str]:
     ffmpeg_args: list[str] = []
     effective_threads = _effective_ffmpeg_threads(ffmpeg_threads)
@@ -224,52 +232,121 @@ def _download_postprocessor_args(
         )
         if trim_filter:
             audio_filters.append(trim_filter)
+        if rate_filter:
+            audio_filters.append(rate_filter)
 
     if audio_filters:
         ffmpeg_args.extend(["-af", ",".join(audio_filters)])
-        # yt-dlp can otherwise select stream-copy when the source codec matches
-        # the output codec (e.g. AAC -> m4a), which cannot apply audio filters.
-        ffmpeg_args.extend(_codec_args_for(audio_format)[:2])
-    if not is_video and audio_format == "aac":
-        # Recent yt-dlp versions label AAC output as m4a. Our AAC format is
-        # raw ADTS; explicitly keep that container before normalizing the name.
-        ffmpeg_args.extend(["-f", "adts"])
     return ffmpeg_args
 
 
-def _normalize_aac_path(
-    dest: Path, title: str, ffmpeg_memory_limit_mb: int | None = None,
-    ffmpeg_concurrent_processes: int | None = None,
-) -> Path:
-    safe_title = yt_dlp.utils.sanitize_filename(title)
-    expected = dest / f"{safe_title}.aac"
-    # Keep the intermediate name separate from a user's m4a download.
-    for extension in ("m4a", "aac"):
-        actual = dest / f"{safe_title}.aac-work.{extension}"
-        if actual.is_file():
-            temporary = dest / f"{safe_title}.aac-work.final"
+class AudioConversionError(ValueError):
+    """A downloaded source could not be converted into a usable audio file."""
+
+
+def _probe_audio(path: Path, fmt: str) -> int | None:
+    """Verify the actual output, including the container and the first audio stream."""
+    try:
+        if not path.is_file() or not path.stat().st_size:
+            raise AudioConversionError(f"{fmt.upper()} の出力が空です")
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+             "stream=codec_name,bit_rate:format=format_name,duration", "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=60, check=True,
+        )
+        data = json.loads(result.stdout)
+        stream = data["streams"][0]
+        expected = {"ogg": "vorbis", "m4a": "aac"}.get(fmt, fmt)
+        if (stream["codec_name"] != expected or fmt not in data["format"]["format_name"].split(",")
+                or not 0 < float(data["format"]["duration"]) < math.inf):
+            raise AudioConversionError(f"{fmt.upper()} の形式または再生時間が不正です")
+        bitrate = stream.get("bit_rate")
+        return round(int(bitrate) / 1000) if bitrate and str(bitrate).isdigit() else None
+    except AudioConversionError:
+        raise
+    except (KeyError, IndexError, TypeError, ValueError, subprocess.CalledProcessError) as exc:
+        raise AudioConversionError(f"{fmt.upper()} の音声を確認できませんでした") from exc
+
+
+def _encode_audio(source, output, fmt, quality, gain, start, end, threads, memory, concurrency):
+    args = _download_postprocessor_args(
+        False, gain, start, end, threads, rate_filter=_rate_filter(fmt, quality),
+    )
+    command = [
+        "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-y", "-i", str(source),
+        "-map", "0:a:0", "-vn", *args, *_codec_args_for(fmt, quality), str(output),
+    ]
+    try:
+        subprocess.run(
+            command, capture_output=True, check=True, timeout=21600,
+            preexec_fn=_ffmpeg_memory_preexec(memory, concurrency),
+        )
+    except subprocess.CalledProcessError as exc:
+        message = (exc.stderr or b"").decode(errors="replace").strip()
+        # A different codec cannot fix a bad download, storage or permissions.
+        for error in ("no space left", "disk quota", "permission denied", "read-only file",
+                      "input/output error", "invalid data found", "matches no streams",
+                      "error opening input", "no such file", "error while decoding"):
+            if error in message.lower():
+                raise OSError(f"音源の読み込みか保存に失敗しました。{message[-240:]}") from exc
+        raise AudioConversionError(f"{fmt.upper()} 変換失敗。{message[-240:]}") from exc
+    return _probe_audio(output, fmt)
+
+
+def _convert_audio(source, directory, fmt, quality, gain, start, end, threads, memory, concurrency,
+                   fallback, fallback_quality):
+    # Reuse the same original for every attempt, never a previous lossy encode.
+    def convert(target, rate):
+        output = directory / f"encoded.{target}"
+        # The reverse filter buffers the whole track. Retry just the conversion
+        # without the trailing trim if a long track exhausts FFmpeg's memory.
+        for tail in ([end, 0] if end > 0 else [0]):
             try:
-                subprocess.run(
-                    ["ffmpeg", "-v", "error", "-y", "-i", str(actual),
-                     "-vn", "-c:a", "copy", "-f", "adts", str(temporary)],
-                    check=True, capture_output=True, timeout=120,
-                    preexec_fn=_ffmpeg_memory_preexec(ffmpeg_memory_limit_mb, ffmpeg_concurrent_processes),
-                )
-                temporary.replace(expected)
-                actual.unlink()
-            finally:
-                temporary.unlink(missing_ok=True)
-            break
-    return expected
+                bitrate = _encode_audio(source, output, target, rate, gain, start, tail,
+                                        threads, memory, concurrency)
+                return output, {
+                    "file_format": target, "file_quality": "best" if target == "flac" else rate,
+                    "file_bitrate_kbps": bitrate, "fallback_from": fmt if target != fmt else None,
+                }
+            except AudioConversionError:
+                output.unlink(missing_ok=True)
+                if not tail:
+                    raise
+
+    try:
+        return convert(fmt, quality)
+    except AudioConversionError as exc:
+        if fmt != "flac" or fallback == "none":
+            raise
+        try:
+            return convert(fallback, fallback_quality)
+        except AudioConversionError as second:
+            raise AudioConversionError(f"FLACと代替の{fallback.upper()}の変換に失敗しました。{second}") from exc
 
 
-def _is_audio_postprocessing_error(exc: Exception) -> bool:
-    if isinstance(exc, yt_dlp.utils.PostProcessingError):
-        return True
-    if isinstance(exc, yt_dlp.utils.DownloadError):
-        message = str(exc).lower()
-        return "postprocessing" in message and "conversion failed" in message
-    return False
+def _download_audio(url, dest, options, fmt, quality, gain, start, end, threads, memory, concurrency,
+                    fallback, fallback_quality):
+    # yt-dlp's extract-audio can skip processing when the codec already
+    # matches. Download once into a clean workspace and encode exactly once.
+    if fmt not in AUDIO_FORMATS or fallback not in ("none", "mp3", "aac", "m4a", "ogg"):
+        raise ValueError("音声形式を確認してください")
+    with tempfile.TemporaryDirectory(prefix=".encode-", dir=dest) as staging:
+        directory = Path(staging)
+        options["outtmpl"] = str(directory / "source.%(ext)s")
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(url, download=True)
+            source = Path(ydl.prepare_filename(info))
+        if source.parent.resolve() != directory.resolve() or not source.is_file() or not source.stat().st_size:
+            raise ValueError("元の音声ファイルを取得できませんでした")
+        output, metadata = _convert_audio(source, directory, fmt, quality, gain, start, end,
+                                          threads, memory, concurrency, fallback, fallback_quality)
+        title = info.get("title") or info["id"]
+        filename = yt_dlp.utils.sanitize_filename(title) or info["id"]
+        # Reserve room for extensions and collision suffixes on common filesystems.
+        filename = filename.encode("utf-8")[:230].decode("utf-8", "ignore") or "audio"
+        target = dest / (filename + output.suffix)
+        output.replace(target)
+        return info, target, metadata
 
 
 def get_playlist_info(url: str) -> dict:
@@ -361,6 +438,8 @@ def download_track(
     ffmpeg_threads: int | None = None,
     ffmpeg_memory_limit_mb: int | None = None,
     ffmpeg_concurrent_processes: int | None = None,
+    flac_fallback: str = "none",
+    flac_fallback_quality: str = "320",
 ) -> dict[str, Any]:
     """Download a single track. Returns metadata dict on success."""
     if os.environ.get("YTDLP_CHILD") != "1":
@@ -370,89 +449,49 @@ def download_track(
         return call("download_track", arguments, progress_hook=progress_hook, timeout=21600)
     dest = base_path or settings.downloads_path
     dest.mkdir(parents=True, exist_ok=True)
-    output_template = str(dest / "%(title)s.%(ext)s")
-    if audio_format == "aac":
-        output_template = str(dest / "%(title)s.aac-work.%(ext)s")
-
-    is_video = is_video_format(audio_format)
-    ydl_opts: dict[str, Any] = {
+    url = f"https://www.youtube.com/watch?v={youtube_id}"
+    options: dict[str, Any] = {
         "format": _format_selector(audio_format),
-        "outtmpl": output_template,
-        "postprocessors": _postprocessors_for(audio_format, audio_quality),
         "writeinfojson": False,
         "writethumbnail": False,
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
     }
-    if is_video:
-        ydl_opts["merge_output_format"] = audio_format
-
-    ffmpeg_args = _download_postprocessor_args(
-        is_video,
-        gain_percent,
-        silence_trim_start_secs,
-        silence_trim_end_secs,
-        ffmpeg_threads,
-        audio_format=audio_format,
-    )
-    if ffmpeg_args:
-        ydl_opts["postprocessor_args"] = ffmpeg_args
-
-
     if progress_hook:
-        ydl_opts["progress_hooks"] = [progress_hook]
+        options["progress_hooks"] = [progress_hook]
 
-    with _limited_ffmpeg_location(ffmpeg_memory_limit_mb, ffmpeg_concurrent_processes) as ffmpeg_location:
-        if ffmpeg_location:
-            ydl_opts["ffmpeg_location"] = ffmpeg_location
-        try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(f"https://www.youtube.com/watch?v={youtube_id}", download=True)
-        except (yt_dlp.utils.PostProcessingError, yt_dlp.utils.DownloadError) as exc:
-            if is_video or silence_trim_end_secs <= 0 or not _is_audio_postprocessing_error(exc):
-                raise
-
-            # Trimming the tail uses an areverse filter, which can require
-            # buffering the whole audio stream.  Very long videos may exhaust
-            # ffmpeg resources and fail conversion.  Retry once without only
-            # the trailing-silence trim so the download still completes; start
-            # trimming and gain are preserved.
-            retry_args = _download_postprocessor_args(
-                is_video,
-                gain_percent,
-                silence_trim_start_secs,
-                0.0,
-                ffmpeg_threads,
-                include_end_trim=False,
-                audio_format=audio_format,
+    with _limited_ffmpeg_location(ffmpeg_memory_limit_mb, ffmpeg_concurrent_processes) as location:
+        if location:
+            options["ffmpeg_location"] = location
+        if is_video_format(audio_format):
+            options.update(
+                outtmpl=str(dest / "%(title)s.%(ext)s"),
+                postprocessors=_postprocessors_for(audio_format),
+                merge_output_format=audio_format,
+                postprocessor_args=_download_postprocessor_args(True, 0, 0, 0, ffmpeg_threads),
             )
-            if retry_args:
-                ydl_opts["postprocessor_args"] = retry_args
-            else:
-                ydl_opts.pop("postprocessor_args", None)
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(f"https://www.youtube.com/watch?v={youtube_id}", download=True)
-
-    # Determine the actual downloaded file path
-    ext = audio_format if audio_format in AUDIO_FORMATS + VIDEO_FORMATS else "mp3"
-    uploader = info.get("uploader") or info.get("channel") or "Unknown"
-    title = info.get("title", youtube_id)
-
-    # Sanitize filename the same way yt-dlp does
-    safe_title = yt_dlp.utils.sanitize_filename(title)
-    file_path = dest / f"{safe_title}.{ext}"
-    if ext == "aac":
-        file_path = _normalize_aac_path(dest, title, ffmpeg_memory_limit_mb, ffmpeg_concurrent_processes)
+            with yt_dlp.YoutubeDL(options) as ydl:
+                info = ydl.extract_info(url, download=True)
+            title = yt_dlp.utils.sanitize_filename(info.get("title") or youtube_id)
+            file_path = dest / f"{title}.{audio_format}"
+            output = {"file_format": audio_format, "file_quality": None,
+                      "file_bitrate_kbps": None, "fallback_from": None}
+        else:
+            info, file_path, output = _download_audio(
+                url, dest, options, audio_format, audio_quality, gain_percent,
+                silence_trim_start_secs, silence_trim_end_secs, ffmpeg_threads,
+                ffmpeg_memory_limit_mb, ffmpeg_concurrent_processes, flac_fallback, flac_fallback_quality,
+            )
 
     return {
         "youtube_id": youtube_id,
-        "title": title,
-        "artist": uploader,
+        "title": info.get("title") or youtube_id,
+        "artist": info.get("uploader") or info.get("channel") or "Unknown",
         "album": info.get("playlist_title"),
         "duration_secs": info.get("duration"),
         "file_path": str(file_path),
-        "file_format": ext,
+        **output,
         "file_size_bytes": file_path.stat().st_size if file_path.exists() else None,
         "thumbnail_path": None,
     }

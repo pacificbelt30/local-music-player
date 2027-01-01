@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { loadApplicationSettings } from "./download-preferences.js";
+import { loadApplicationSettings, flacPolicyDescription, mediaDescription, setMedia, updateQuality, fileSize } from "./download-preferences.js";
 import { whenPanelVisible } from "./panel-lifecycle.js";
 
 const call = (method, path, body) => api.workspace(method, path, body);
@@ -46,13 +46,11 @@ function options(select, values, empty, preserveMissing = false) {
     select.value = current;
 }
 const option = (label, value) => new document.defaultView.Option(label, value);
-const bytes = (value) =>
-  value ? `${(value / 1024 / 1024).toFixed(1)} MB` : "未確定";
 
 export function initWorkspace() {
   let profiles = [],
     intakePlan = null,
-    applying = null,
+    profilePreviewVersion = 0,
     refreshing = false,
     delivering = false,
     intakeVersion = 0,
@@ -152,7 +150,7 @@ export function initWorkspace() {
               ? "同じURLが含まれています"
               : item.state === "unavailable"
                 ? item.error
-                : `${item.kind === "sync" ? "プレイリスト同期" : item.url_type === "channel" ? "チャンネル" : "動画"} · ${item.count ?? "—"}件 · ${plan.profile.name}`,
+                : `${item.kind === "sync" ? "プレイリスト同期" : item.url_type === "channel" ? "チャンネル" : "動画"} · ${item.count ?? "—"}件 · ${plan.profile.name} · ${mediaDescription(plan.profile.audio_format, plan.profile.audio_quality)}`,
         ),
       );
       row.append(check, content);
@@ -407,7 +405,7 @@ export function initWorkspace() {
   }
 
   const profileSection = el("section", "settings-block profile-settings");
-  profileSection.innerHTML = `<h2>保存プロファイル</h2><p class="muted-hint">用途ごとに形式・品質・保存先端末をひとまとめにします。編集しても既存の同期には自動適用しません。</p><div class="profile-list"></div><details class="profile-editor"><summary>作成・編集</summary><form><label class="syncthing-field"><span>名前</span><input name="name" required maxlength="80" placeholder="通勤用"></label><div class="preference-fields"><label class="syncthing-field"><span>保存形式</span><select name="audio_format"><option value="mp3">MP3</option><option value="m4a">M4A</option><option value="flac">FLAC</option><option value="aac">AAC</option><option value="ogg">OGG</option><option value="mp4">MP4</option><option value="webm">WEBM</option></select></label><label class="syncthing-field"><span>品質</span><select name="audio_quality"><option value="192">192 kbps</option><option value="320">320 kbps</option><option value="best">最高品質</option></select></label></div><label class="syncthing-field"><span>Syncthingの共有フォルダ</span><select name="target_folder_id"><option value="">フォルダを指定しない</option></select></label><label class="syncthing-field"><span>到達を確認する端末</span><select name="target_device_id"><option value="">端末を指定しない</option></select></label><label class="syncthing-field"><span>共有フォルダの範囲</span><select name="target_scope"><option value="downloads">ダウンロード全体</option><option value="playlist">このプレイリストのフォルダ自体</option></select></label><p class="muted-hint">Syncthingで実際に共有している範囲に合わせます。端末への到達はファイル単位で確認し、確認できない場合は完了と表示しません。</p><div class="profile-actions"><button type="submit" class="btn btn-primary">プロファイルを保存</button><button type="button" class="btn btn-ghost profile-new">新規に切替</button></div></form></details><div class="workspace-feedback" role="status" aria-live="polite"></div><div class="profile-apply"></div><label class="syncthing-field retention-setting"><span>同期元から消えた曲の保留日数</span><input type="number" min="1" max="90" value="7"></label><button type="button" class="btn btn-ghost retention-save">保留日数を保存</button><p class="muted-hint">日数を短くすると、すでに保留中の曲にも適用します。</p>`;
+  profileSection.innerHTML = `<h2>保存プロファイル</h2><p class="muted-hint">用途ごとに形式・品質・保存先端末をひとまとめにします。編集しても既存の同期には自動適用しません。</p><div class="profile-list"></div><details class="profile-editor"><summary>作成・編集</summary><form><label class="syncthing-field"><span>名前</span><input name="name" required maxlength="80" placeholder="通勤用"></label><div class="preference-fields"><label class="syncthing-field"><span>保存形式</span><select name="audio_format"><option value="mp3">MP3</option><option value="m4a">M4A</option><option value="flac">FLAC</option><option value="aac">AAC</option><option value="ogg">OGG</option><option value="mp4">MP4</option><option value="webm">WEBM</option></select></label><label class="syncthing-field"><span>品質</span><select name="audio_quality"></select></label></div><p class="muted-hint profile-media-hint"></p><label class="syncthing-field"><span>Syncthingの共有フォルダ</span><select name="target_folder_id"><option value="">フォルダを指定しない</option></select></label><label class="syncthing-field"><span>到達を確認する端末</span><select name="target_device_id"><option value="">端末を指定しない</option></select></label><label class="syncthing-field"><span>共有フォルダの範囲</span><select name="target_scope"><option value="downloads">ダウンロード全体</option><option value="playlist">このプレイリストのフォルダ自体</option></select></label><p class="muted-hint">Syncthingで実際に共有している範囲に合わせます。端末への到達はファイル単位で確認し、確認できない場合は完了と表示しません。</p><div class="profile-actions"><button type="submit" class="btn btn-primary">プロファイルを保存</button><button type="button" class="btn btn-ghost profile-new">新規に切替</button></div></form></details><div class="workspace-feedback" role="status" aria-live="polite"></div><div class="profile-apply"></div><label class="syncthing-field retention-setting"><span>同期元から消えた曲の保留日数</span><input type="number" min="1" max="90" value="7"></label><button type="button" class="btn btn-ghost retention-save">保留日数を保存</button><p class="muted-hint">日数を短くすると、すでに保留中の曲にも適用します。</p>`;
   document.querySelector(".download-preferences-block").after(profileSection);
   const profileForm = profileSection.querySelector("form"),
     profileStatus = profileSection.querySelector("[role=status]"),
@@ -427,17 +425,20 @@ export function initWorkspace() {
     const editor = profileSection.querySelector(".profile-editor");
     editor.open = true;
     editor.scrollIntoView?.({ behavior: "smooth", block: "start" });
-    field("name").focus({ preventScroll: true });
-    quality();
+    field("name").readOnly = editing < 0;
+    setMedia(field("audio_format"), field("audio_quality"), value.audio_format, value.audio_quality, profileHint);
+    field(editing < 0 ? "audio_format" : "name").focus({ preventScroll: true });
   }
+  const profileHint = profileSection.querySelector(".profile-media-hint");
   function quality() {
-    field("audio_quality").disabled = ["mp4", "webm"].includes(
-      field("audio_format").value,
-    );
+    updateQuality(field("audio_format").value, field("audio_quality"), profileHint);
   }
+  quality();
   field("audio_format").addEventListener("change", quality);
   profileSection.querySelector(".profile-new").addEventListener("click", () => {
     editing = null;
+    field("name").readOnly = false;
+    field("name").select();
     status(profileStatus, "新しい名前で保存できます。");
   });
   async function destinations() {
@@ -482,6 +483,7 @@ export function initWorkspace() {
         values,
       );
       editing = saved.id;
+      clearProfilePreview();
       status(profileStatus, "保存しました。既存の同期は変更していません。");
       await loadProfiles();
     } catch (error) {
@@ -511,29 +513,38 @@ export function initWorkspace() {
           el(
             "small",
             "",
-            `${value.audio_format.toUpperCase()} · ${value.audio_quality === "best" ? "最高品質" : value.audio_quality + " kbps"}${value.target_device_id ? " · 端末を指定済み" : ""}`,
+            `${mediaDescription(value.audio_format, value.audio_quality)}${value.target_device_id ? " · 端末を指定済み" : ""}`,
           ),
         );
         const actions = el("div", "profile-actions");
-        actions.append(
-          button(value.builtin ? "コピーして編集" : "編集", () => {
-            editing = value.builtin ? null : value.id;
-            for (const name of ["target_folder_id", "target_device_id"])
-              if (
-                value[name] &&
-                ![...field(name).options].some((o) => o.value === value[name])
-              )
-                field(name).add(
-                  option("設定済み: " + value[name], value[name]),
-                );
-            fillProfile(
-              value.builtin
-                ? { ...value, name: value.name + "（コピー）" }
-                : value,
-            );
-          }),
-          button("既存同期へ適用", () => previewProfile(value)),
-        );
+        function editProfile(copy) {
+          editing = copy ? null : value.id;
+          for (const name of ["target_folder_id", "target_device_id"])
+            if (value[name] && ![...field(name).options].some((o) => o.value === value[name]))
+              field(name).add(option("設定済み: " + value[name], value[name]));
+          fillProfile(copy ? { ...value, name: value.name + "（コピー）" } : value);
+        }
+        actions.append(button("編集", () => editProfile(false)));
+        if (value.builtin)
+          actions.append(button("コピーして編集", () => editProfile(true)));
+        actions.append(button("既存同期へ適用", () => previewProfile(value)));
+        if (value.builtin && value.customized)
+          actions.append(
+            button("初期値に戻す", async (event) => {
+              const control = event.currentTarget;
+              control.disabled = true;
+              try {
+                const reset = await call("POST", `/profiles/${value.id}/reset`);
+                if (editing === value.id) fillProfile(reset);
+                clearProfilePreview();
+                status(profileStatus, `「${value.name}」を初期値に戻しました。既存の同期は変更していません。`);
+                await loadProfiles();
+              } catch (error) {
+                status(profileStatus, error.message, true);
+                control.disabled = false;
+              }
+            }),
+          );
         if (!value.builtin)
           actions.append(
             button("削除", async (event) => {
@@ -541,6 +552,7 @@ export function initWorkspace() {
               control.disabled = true;
               try {
                 await call("DELETE", `/profiles/${value.id}`);
+                clearProfilePreview();
                 status(
                   profileStatus,
                   "プロファイルを削除しました。既存の同期の設定は保持しています。",
@@ -559,12 +571,19 @@ export function initWorkspace() {
       status(profileStatus, error.message, true);
     }
   }
+  function clearProfilePreview() {
+    profilePreviewVersion++;
+    profileSection.querySelector(".profile-apply").replaceChildren();
+  }
   async function previewProfile(value) {
+    const version = ++profilePreviewVersion;
+    const current = () => version === profilePreviewVersion;
+    let selectionVersion = 0;
     const host = profileSection.querySelector(".profile-apply");
     host.replaceChildren(el("h3", "", `「${value.name}」の適用対象`));
-    applying = null;
     try {
       const syncs = await api.youtubeListSyncs();
+      if (!current()) return;
       if (!syncs.length) {
         host.append(el("p", "muted-hint", "登録済みの同期はありません。"));
         return;
@@ -580,7 +599,7 @@ export function initWorkspace() {
           el(
             "span",
             "",
-            `${sync.playlist_name} · ${sync.audio_format.toUpperCase()}`,
+            `${sync.playlist_name} · ${mediaDescription(sync.audio_format, sync.audio_quality)}`,
           ),
         );
         list.append(label);
@@ -596,22 +615,26 @@ export function initWorkspace() {
         }
         check.disabled = true;
         result.replaceChildren();
-        applying = null;
+        const selection = ++selectionVersion;
+        const selected = () => current() && selection === selectionVersion;
         try {
-          applying = await call("POST", `/profiles/${value.id}/preview`, {
+          const applying = await call("POST", `/profiles/${value.id}/preview`, {
             sync_ids: ids,
           });
+          if (!selected()) return;
           result.append(
             el(
               "p",
               "",
-              `${applying.sync_count}件の同期を変更します。再取得: ${applying.redownload_count}曲、現在のファイル量 ${bytes(applying.existing_bytes)}（取得量の目安）。旧形式のファイルも保持するため、追加の空き容量が必要です。`,
+              `${applying.sync_count}件の同期を ${mediaDescription(value.audio_format, value.audio_quality)} に変更します。再取得: ${applying.redownload_count}曲、現在のファイル量 ${fileSize(applying.existing_bytes)}。形式が変わる場合は旧ファイルも残るため、追加の空き容量が必要です。`,
             ),
           );
+          const policy = flacPolicyDescription(applying.options);
+          if (policy && applying.redownload_count) result.append(el("p", "", policy));
           const confirm = button(
             "この内容で適用・再取得",
             async () => {
-              if (!applying) return;
+              if (!selected() || confirm.disabled) return;
               confirm.disabled = true;
               list
                 .querySelectorAll("input")
@@ -626,7 +649,7 @@ export function initWorkspace() {
                   `${response.applied}件に適用しました。${response.queued}曲を再取得します。${response.dispatch_errors?.length ? "キュー登録に失敗した曲は「要対応」から再試行してください。" : ""}`,
                 );
                 result.replaceChildren();
-                applying = null;
+                selectionVersion++;
                 document.getElementById("yt-refresh-syncs-btn").click();
                 await refreshIssues();
               } catch (error) {
@@ -643,19 +666,19 @@ export function initWorkspace() {
           );
           result.append(confirm);
         } catch (error) {
-          result.textContent = error.message;
+          if (selected()) result.textContent = error.message;
         } finally {
           check.disabled = false;
         }
       });
       list.addEventListener("change", () => {
-        applying = null;
+        selectionVersion++;
         result.replaceChildren();
       });
       host.append(list, check, result);
       host.scrollIntoView?.({ behavior: "smooth", block: "start" });
     } catch (error) {
-      host.append(el("p", "error-msg", error.message));
+      if (current()) host.append(el("p", "error-msg", error.message));
     }
   }
   profileSection

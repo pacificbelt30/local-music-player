@@ -964,7 +964,7 @@ def test_requeued_failed_track_refreshes_added_at_and_stays_pending(client, db):
 
 
 class TestDownloadPlaylistSyncTrackTask:
-    def test_passes_gain_percent_to_ytdlp_service(self, db, tmp_path):
+    def test_passes_gain_percent_to_ytdlp_service(self, db, tmp_path, staged_download):
         from app.tasks.sync_playlist import download_playlist_sync_track
 
         sync = _make_sync(db)
@@ -985,7 +985,7 @@ class TestDownloadPlaylistSyncTrackTask:
 
         with patch("app.database.SessionLocal", return_value=db):
             with patch("app.tasks.sync_playlist.settings.downloads_path", tmp_path):
-                with patch("app.tasks.sync_playlist.ytdlp_service.download_track", return_value=fake_metadata) as mock_dl:
+                with patch("app.tasks.sync_playlist.ytdlp_service.download_track", side_effect=staged_download(fake_metadata)) as mock_dl:
                     with patch("app.tasks.sync_playlist._redis.delete"):
                         download_playlist_sync_track.apply(args=[track.id])
 
@@ -995,7 +995,7 @@ class TestDownloadPlaylistSyncTrackTask:
         db.refresh(track)
         assert track.status == "complete"
 
-    def test_uses_plain_dir_when_no_name_collision(self, db, tmp_path):
+    def test_uses_plain_dir_when_no_name_collision(self, db, tmp_path, staged_download):
         from app.tasks.sync_playlist import download_playlist_sync_track
 
         sync = _make_sync(db, playlist_id="PLsolo", playlist_name="Solo List")
@@ -1007,7 +1007,7 @@ class TestDownloadPlaylistSyncTrackTask:
         }
         with patch("app.database.SessionLocal", return_value=db):
             with patch("app.tasks.sync_playlist.settings.downloads_path", tmp_path):
-                with patch("app.tasks.sync_playlist.ytdlp_service.download_track", return_value=fake_metadata) as mock_dl:
+                with patch("app.tasks.sync_playlist.ytdlp_service.download_track", side_effect=staged_download(fake_metadata)) as mock_dl:
                     with patch("app.tasks.sync_playlist._redis.delete"):
                         download_playlist_sync_track.apply(args=[track.id])
 
@@ -1015,7 +1015,7 @@ class TestDownloadPlaylistSyncTrackTask:
         assert kwargs["base_path"].name.startswith(".lmp-")
         assert kwargs["base_path"].parent == tmp_path / "Solo List"
 
-    def test_stored_dir_name_wins_over_later_collision(self, db, tmp_path):
+    def test_stored_dir_name_wins_over_later_collision(self, db, tmp_path, staged_download):
         """A sync keeps its creation-time folder even after a same-name sync appears."""
         from app.tasks.sync_playlist import download_playlist_sync_track
 
@@ -1034,7 +1034,7 @@ class TestDownloadPlaylistSyncTrackTask:
         }
         with patch("app.database.SessionLocal", return_value=db):
             with patch("app.tasks.sync_playlist.settings.downloads_path", tmp_path):
-                with patch("app.tasks.sync_playlist.ytdlp_service.download_track", return_value=fake_metadata) as mock_dl:
+                with patch("app.tasks.sync_playlist.ytdlp_service.download_track", side_effect=staged_download(fake_metadata)) as mock_dl:
                     with patch("app.tasks.sync_playlist._redis.delete"):
                         download_playlist_sync_track.apply(args=[track.id])
 
@@ -1042,7 +1042,7 @@ class TestDownloadPlaylistSyncTrackTask:
         assert kwargs["base_path"].name.startswith(".lmp-")
         assert kwargs["base_path"].parent == tmp_path / "Fixed List"
 
-    def test_appends_format_suffix_on_name_collision(self, db, tmp_path):
+    def test_appends_format_suffix_on_name_collision(self, db, tmp_path, staged_download):
         """Legacy rows without dir_name fall back to the dynamic collision rule."""
         from app.tasks.sync_playlist import download_playlist_sync_track
 
@@ -1056,7 +1056,7 @@ class TestDownloadPlaylistSyncTrackTask:
         }
         with patch("app.database.SessionLocal", return_value=db):
             with patch("app.tasks.sync_playlist.settings.downloads_path", tmp_path):
-                with patch("app.tasks.sync_playlist.ytdlp_service.download_track", return_value=fake_metadata) as mock_dl:
+                with patch("app.tasks.sync_playlist.ytdlp_service.download_track", side_effect=staged_download(fake_metadata)) as mock_dl:
                     with patch("app.tasks.sync_playlist._redis.delete"):
                         download_playlist_sync_track.apply(args=[track.id])
 

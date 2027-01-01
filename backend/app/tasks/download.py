@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
 
 import redis as redis_lib
 import sqlalchemy.exc
@@ -7,12 +9,14 @@ import yt_dlp
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models import AppSetting, DownloadJob, Track, UrlSource, PlaylistTrack
+from app.models import DownloadJob, Track, UrlSource, PlaylistTrack
 from app.services import ytdlp_service
 from app.services.notification import notify
 from app.tasks.celery_app import celery_app
-from app.tasks.scheduler import DEFAULTS
-from app.services.task_lease import exclusive_task
+from app.services.audio_files import existing_directory, publish_audio
+from app.services.download_preferences import audio_options, processing_options
+from app.services.download_queue import dispatch, reserve
+from app.services.task_lease import check_lease, exclusive_task
 
 _redis = redis_lib.from_url(settings.redis_url, decode_responses=True)
 
@@ -60,14 +64,9 @@ def resolve_url(self, url_source_id: int) -> None:
                 # A completed job is not proof that its library file still
                 # exists: users can delete the Track independently.
                 if existing.status == "complete" and db.query(Track).filter_by(youtube_id=youtube_id).first() is None:
-                    existing.status = "pending"
                     existing.url_source_id = url_source_id
-                    existing.progress_pct = 0.0
-                    existing.error_message = None
-                    existing.started_at = None
-                    existing.finished_at = None
-                    existing.created_at = datetime.now(timezone.utc)
-                    existing.celery_task_id = None
+                    existing.audio_request = None
+                    reserve(existing)
                     new_jobs.append(existing)
                 continue
 
@@ -77,19 +76,14 @@ def resolve_url(self, url_source_id: int) -> None:
                 title=entry.get("title"),
                 status="pending",
             )
+            reserve(job)
             db.add(job)
             db.flush()
             new_jobs.append(job)
 
+        tasks = [("library", job.id, job.celery_task_id) for job in new_jobs]
         db.commit()
-
-        # Dispatch download tasks after commit so workers can find the records
-        for job in new_jobs:
-            task = download_track.apply_async(args=[job.id], countdown=0)
-            job.celery_task_id = task.id
-
-        if new_jobs:
-            db.commit()
+        dispatch(db, tasks)
 
     except sqlalchemy.exc.SQLAlchemyError as exc:
         db.rollback()
@@ -107,36 +101,57 @@ def resolve_url(self, url_source_id: int) -> None:
         db.close()
 
 
+def _retry_current_download(self, job_id):
+    # The previous attempt may still hold its short publication lease.
+    if self.request.id:
+        with SessionLocal() as db:
+            job = db.get(DownloadJob, job_id)
+            if job and job.status == "pending" and job.celery_task_id == self.request.id:
+                raise self.retry(countdown=2)
+
+
 @celery_app.task(name="app.tasks.download.download_track", bind=True, max_retries=3)
-@exclusive_task(lambda: _redis, "download-job")
+@exclusive_task(lambda: _redis, "download-job", on_busy=_retry_current_download)
 def download_track(self, job_id: int) -> None:
     db = SessionLocal()
-    job: DownloadJob | None = None
+    attempt_id = None
     try:
         job = db.get(DownloadJob, job_id)
         if not job or job.status in ("complete", "skipped"):
             return
-
+        if self.request.id and job.celery_task_id and self.request.id != job.celery_task_id:
+            return
+        attempt_id = job.celery_task_id or self.request.id
         source = db.get(UrlSource, job.url_source_id) if job.url_source_id else None
-        audio_format = source.audio_format if source else "mp3"
-        audio_quality = source.audio_quality if source else "192"
-        gain_row = db.get(AppSetting, "download_gain_percent")
-        gain_percent = float(gain_row.value if gain_row else DEFAULTS["download_gain_percent"])
-        start_row = db.get(AppSetting, "silence_trim_start_secs")
-        silence_trim_start_secs = float(start_row.value if start_row else DEFAULTS["silence_trim_start_secs"])
-        end_row = db.get(AppSetting, "silence_trim_end_secs")
-        silence_trim_end_secs = float(end_row.value if end_row else DEFAULTS["silence_trim_end_secs"])
-        ffmpeg_threads_row = db.get(AppSetting, "ffmpeg_threads")
-        ffmpeg_threads = int(ffmpeg_threads_row.value if ffmpeg_threads_row else DEFAULTS["ffmpeg_threads"])
-        ffmpeg_memory_row = db.get(AppSetting, "ffmpeg_memory_limit_mb")
-        ffmpeg_memory_limit_mb = int(ffmpeg_memory_row.value if ffmpeg_memory_row else DEFAULTS["ffmpeg_memory_limit_mb"])
-        ffmpeg_concurrency_row = db.get(AppSetting, "celery_worker_concurrency")
-        ffmpeg_concurrent_processes = int(
-            ffmpeg_concurrency_row.value if ffmpeg_concurrency_row else DEFAULTS["celery_worker_concurrency"]
-        )
-
-        job.status = "downloading"
-        job.started_at = datetime.now(timezone.utc)
+        track = db.query(Track).filter_by(youtube_id=job.youtube_id).first()
+        request = job.audio_request
+        if request and (not track or track.id != request["track_id"]):
+            db.delete(job)
+            db.commit()
+            return
+        # Keep a per-song quality selection when reprocessing a saved file.
+        if request:
+            media = request["options"]
+        elif track and track.file_quality and track.file_format:
+            media = audio_options(db, track.file_format, track.file_quality)
+        else:
+            media = audio_options(db, source.audio_format if source else "mp3",
+                                  source.audio_quality if source else "192")
+        base = existing_directory(track, _download_base_path(source))
+        base.mkdir(parents=True, exist_ok=True)
+        youtube_id = job.youtube_id
+        previous_id = track.id if track else None
+        claimed = db.query(DownloadJob).filter(
+            DownloadJob.id == job_id, DownloadJob.youtube_id == youtube_id,
+            DownloadJob.celery_task_id == job.celery_task_id,
+            DownloadJob.status.in_(("pending", "downloading", "failed")),
+        ).update({
+            "status": "downloading", "celery_task_id": attempt_id,
+            "started_at": datetime.now(timezone.utc),
+        }, synchronize_session=False)
+        if not claimed:
+            db.rollback()
+            return
         db.commit()
 
         def progress_hook(d: dict) -> None:
@@ -146,52 +161,60 @@ def download_track(self, job_id: int) -> None:
                 pct = round(downloaded / total * 100, 1)
                 _redis.setex(f"job:{job_id}:progress", 300, pct)
 
-        metadata = ytdlp_service.download_track(
-            youtube_id=job.youtube_id,
-            audio_format=audio_format,
-            audio_quality=audio_quality,
-            gain_percent=gain_percent,
-            silence_trim_start_secs=silence_trim_start_secs,
-            silence_trim_end_secs=silence_trim_end_secs,
-            progress_hook=progress_hook,
-            base_path=_download_base_path(source),
-            ffmpeg_threads=ffmpeg_threads,
-            ffmpeg_memory_limit_mb=ffmpeg_memory_limit_mb,
-            ffmpeg_concurrent_processes=ffmpeg_concurrent_processes,
-        )
-
-        # Upsert track record
-        track = db.query(Track).filter_by(youtube_id=job.youtube_id).first()
-        if not track:
-            track = Track(youtube_id=job.youtube_id)
-            db.add(track)
-
-        for key, value in metadata.items():
-            if key != "youtube_id":
-                setattr(track, key, value)
-        db.flush()
-
-        # Link track to playlist if applicable
-        if job.url_source_id:
-            existing_link = db.query(PlaylistTrack).filter_by(
-                url_source_id=job.url_source_id, track_id=track.id
-            ).first()
-            if not existing_link:
-                db.add(PlaylistTrack(url_source_id=job.url_source_id, track_id=track.id))
-
-        job.status = "complete"
-        job.progress_pct = 100.0
-        job.finished_at = datetime.now(timezone.utc)
-        _redis.delete(f"job:{job_id}:progress")
-        db.commit()
+        for orphan in base.glob(f".lmp-job-{job_id}-*"):
+            if orphan.is_dir() and not orphan.is_symlink():
+                shutil.rmtree(orphan)
+        with TemporaryDirectory(prefix=f".lmp-job-{job_id}-", dir=base) as directory:
+            staging = Path(directory)
+            metadata = ytdlp_service.download_track(
+                youtube_id=youtube_id, **media, **processing_options(db),
+                progress_hook=progress_hook, base_path=staging,
+            )
+            check_lease()
+            db.rollback()
+            # Serialize publication with cancel/delete and discard obsolete attempts.
+            claimed = db.query(DownloadJob).filter(
+                DownloadJob.id == job_id, DownloadJob.youtube_id == youtube_id,
+                DownloadJob.celery_task_id == attempt_id, DownloadJob.status == "downloading",
+            ).update({"status": "complete"}, synchronize_session=False)
+            if not claimed:
+                db.rollback()
+                return
+            job = db.get(DownloadJob, job_id)
+            track = db.query(Track).filter_by(youtube_id=youtube_id).first()
+            if previous_id is not None and (not track or track.id != previous_id):
+                db.delete(job)
+                db.commit()
+                return
+            if not track:
+                track = Track(youtube_id=youtube_id)
+                db.add(track)
+            metadata.setdefault("file_format", media["audio_format"])
+            _redis.delete(f"job:{job_id}:progress")
+            with publish_audio(db, track, metadata, staging):
+                for key, value in metadata.items():
+                    if key == "youtube_id":
+                        continue
+                    if previous_id and key in ("title", "artist", "album", "thumbnail_path"):
+                        continue
+                    setattr(track, key, value)
+                db.flush()
+                if job.url_source_id:
+                    link = db.get(PlaylistTrack, (job.url_source_id, track.id))
+                    if not link:
+                        db.add(PlaylistTrack(url_source_id=job.url_source_id, track_id=track.id))
+                job.status = "complete"
+                job.audio_request = None
+                job.progress_pct = 100.0
+                job.finished_at = datetime.now(timezone.utc)
+                job.error_message = None
+                check_lease()
+                db.commit()
 
         notify(
-            "notify_on_download_complete",
-            "ダウンロード完了",
-            f"**{job.title or job.youtube_id}**",
-            0x57F287,
+            "notify_on_download_complete", "ダウンロード完了",
+            f"**{job.title or job.youtube_id}**", 0x57F287,
         )
-
     except sqlalchemy.exc.SQLAlchemyError as exc:
         db.rollback()
         notify(
@@ -203,18 +226,20 @@ def download_track(self, job_id: int) -> None:
         raise self.retry(exc=exc, countdown=30 * (2 ** self.request.retries))
     except Exception as exc:
         db.rollback()
-        if job:
-            job.status = "failed"
-            job.error_message = str(exc)[:500]
-            job.finished_at = datetime.now(timezone.utc)
-            try:
-                db.commit()
-            except Exception:
-                pass
+        job = db.get(DownloadJob, job_id)
+        if not job or job.celery_task_id != attempt_id or job.status in ("complete", "skipped"):
+            return
+        job.status = "failed"
+        job.error_message = str(exc)[:500]
+        job.finished_at = datetime.now(timezone.utc)
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
         notify(
             "notify_on_download_failed",
             "ダウンロード失敗",
-            f"**{job.title if job else job_id}**\n```{str(exc)[:300]}```",
+            f"**{job.title or job_id}**\n```{str(exc)[:300]}```",
             0xED4245,
         )
         raise self.retry(exc=exc, countdown=30 * (2 ** self.request.retries))

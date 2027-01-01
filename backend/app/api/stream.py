@@ -1,6 +1,8 @@
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 import aiofiles
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -9,19 +11,69 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Track
+from app.services.audio_files import saved_format
 
 router = APIRouter(tags=["stream"])
 
 CHUNK_SIZE = 1024 * 1024  # 1 MB
 
 
+class _MediaResponse(StreamingResponse):
+    """Keep the same file open across an atomic song replacement and a disconnect."""
+
+    def __init__(self, file, start, length, **kwargs):
+        self.file = file
+
+        async def generate():
+            if start:
+                await file.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = await file.read(min(CHUNK_SIZE, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+                yield chunk
+
+        super().__init__(generate(), **kwargs)
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self.file.close()
+
+
+def _byte_range(value: str, size: int) -> tuple[int, int]:
+    match = re.fullmatch(r"bytes=(\d*)-(\d*)", value.strip())
+    if not match:
+        raise ValueError
+    first, last = match.groups()
+    if not first:
+        start, end = max(0, size - int(last)), size - 1
+    else:
+        start, end = int(first), min(int(last), size - 1) if last else size - 1
+    if start > end:
+        raise ValueError
+    return start, end
+
+
 async def _range_response(file_path: str, request: Request, filename: str | None = None) -> Response:
-    if not os.path.exists(file_path):
+    try:
+        file = await aiofiles.open(file_path, "rb")
+    except (FileNotFoundError, IsADirectoryError):
         raise HTTPException(status_code=404, detail="File not found on disk")
+    try:
+        # A same-format replacement can happen between creating the response
+        # and sending its first byte. Stat the open descriptor, not the path.
+        size = os.fstat(file.fileno()).st_size
+        return _media_response(file, file_path, size, request.headers.get("range"), filename)
+    except BaseException:
+        await file.close()
+        raise
 
-    file_size = os.path.getsize(file_path)
-    range_header = request.headers.get("range")
 
+def _media_response(file, file_path, file_size, range_header, filename):
     ext = Path(file_path).suffix.lower()
     content_type_map = {
         ".mp3": "audio/mpeg",
@@ -37,41 +89,32 @@ async def _range_response(file_path: str, request: Request, filename: str | None
     headers = {
         "Accept-Ranges": "bytes",
         "Content-Length": str(file_size),
-        "Cache-Control": "public, max-age=3600",
+        # Replacements keep the same track ID and URL.
+        "Cache-Control": "private, no-cache",
     }
 
     if filename:
-        safe_name = filename.replace('"', "'")
-        headers["Content-Disposition"] = f'attachment; filename="{safe_name}"'
+        # Keep Japanese titles and the new extension intact in browser downloads.
+        encoded = quote(filename, safe="")
+        if encoded == filename:
+            headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+        else:
+            headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{encoded}"
 
+    start, end = 0, file_size - 1
     if range_header:
-        start, end = range_header.replace("bytes=", "").split("-")
-        start = int(start)
-        end = int(end) if end else file_size - 1
-        end = min(end, file_size - 1)
-        content_length = end - start + 1
-
-        async def generate():
-            async with aiofiles.open(file_path, "rb") as f:
-                await f.seek(start)
-                remaining = content_length
-                while remaining > 0:
-                    chunk = await f.read(min(CHUNK_SIZE, remaining))
-                    if not chunk:
-                        break
-                    remaining -= len(chunk)
-                    yield chunk
-
-        headers["Content-Length"] = str(content_length)
+        try:
+            start, end = _byte_range(range_header, file_size)
+        except ValueError:
+            # An old seek offset can exceed the size of a newly encoded file.
+            raise HTTPException(416, headers={"Content-Range": f"bytes */{file_size}"})
+        headers["Content-Length"] = str(end - start + 1)
         headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
-        return StreamingResponse(generate(), status_code=206, media_type=content_type, headers=headers)
 
-    async def generate_full():
-        async with aiofiles.open(file_path, "rb") as f:
-            while chunk := await f.read(CHUNK_SIZE):
-                yield chunk
-
-    return StreamingResponse(generate_full(), status_code=200, media_type=content_type, headers=headers)
+    return _MediaResponse(
+        file, start, end - start + 1, status_code=206 if range_header else 200,
+        media_type=content_type, headers=headers,
+    )
 
 
 @router.get("/stream/{track_id}")
@@ -107,5 +150,5 @@ async def download_file(track_id: int, request: Request, db: Session = Depends(g
     if not track:
         raise HTTPException(status_code=404, detail="Track not found")
 
-    filename = f"{track.title}.{track.file_format or 'mp3'}"
+    filename = f"{track.title}.{saved_format(track) or 'mp3'}"
     return await _range_response(track.file_path, request, filename=filename)

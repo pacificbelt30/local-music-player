@@ -20,7 +20,13 @@ def playlist(url):
     return {'playlist_id':pid,'playlist_title':pid,'entries':entries}
 
 
-def download(*, youtube_id, base_path, audio_format="mp3", progress_hook=None, **kwargs):
+def resolve(url):
+    vid = urlparse(url).path.rsplit("/", 1)[-1]
+    return [{"id": vid, "title": vid, "url_type": "video"}]
+
+
+def download(*, youtube_id, base_path, audio_format="mp3", audio_quality="192", progress_hook=None,
+             flac_fallback="none", flac_fallback_quality="320", **kwargs):
     with (root/'events.jsonl').open('a') as file:
         file.write(json.dumps({'id':youtube_id,'event':'start'})+'\n')
     deadline = time.monotonic()+90
@@ -28,14 +34,34 @@ def download(*, youtube_id, base_path, audio_format="mp3", progress_hook=None, *
         if time.monotonic()>deadline: raise TimeoutError('fixture gate not released')
         if progress_hook: progress_hook({'status':'downloading','total_bytes':100,'downloaded_bytes':10})
         time.sleep(.1)
-    path = Path(base_path)/f'{youtube_id}.{audio_format}'
-    subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=440:duration=0.2','-y',str(path)],check=True)
+    source = Path(base_path) / "source.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                    "sine=frequency=440:duration=0.6", "-y", str(source)], check=True)
+    # Only the network source and a deliberately missing FLAC codec are synthetic.
+    original = ytdlp_service._codec_args_for
+    def codec(fmt, rate):
+        if fmt == "flac" and (root / f"no-flac-{youtube_id}").exists():
+            return ["-c:a", "missing_test_encoder"]
+        return original(fmt, rate)
+    ytdlp_service._codec_args_for = codec
+    try:
+        output, metadata = ytdlp_service._convert_audio(
+            source, Path(base_path), audio_format, audio_quality, kwargs["gain_percent"],
+            kwargs["silence_trim_start_secs"], kwargs["silence_trim_end_secs"],
+            kwargs["ffmpeg_threads"], kwargs["ffmpeg_memory_limit_mb"], kwargs["ffmpeg_concurrent_processes"],
+            flac_fallback, flac_fallback_quality,
+        )
+    finally:
+        ytdlp_service._codec_args_for = original
+        source.unlink()
+    path = output.rename(Path(base_path) / f"{youtube_id}{output.suffix}")
     with (root/'events.jsonl').open('a') as file:
         file.write(json.dumps({'id':youtube_id,'event':'end'})+'\n')
-    return {'title':youtube_id,'file_path':str(path),'file_format':audio_format,'file_size_bytes':path.stat().st_size}
+    return {"title": youtube_id, "file_path": str(path), "file_size_bytes": path.stat().st_size, **metadata}
 
 
 ytdlp_service.get_playlist_info = playlist
+ytdlp_service.resolve_url = resolve
 ytdlp_service.download_track = download
 
 if sys.argv[1] == 'api':

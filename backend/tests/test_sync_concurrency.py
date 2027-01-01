@@ -100,13 +100,13 @@ def test_parallel_track_download_happens_once(operation, db):
 
 
 @pytest.mark.parametrize("manual", [False, True])
-def test_queued_download_respects_pause_except_manual_run(operation, db, manual):
+def test_queued_download_respects_pause_except_manual_run(operation, db, manual, staged_download):
     sync, track = operation
     sync.enabled = False
     db.commit()
     with patch(
         "app.tasks.sync_playlist.ytdlp_service.download_track",
-        return_value={"title": "Race", "file_path": "/not-a-real-file"},
+        side_effect=staged_download({"title": "Race"}),
     ) as fetch:
         download_playlist_sync_track.run(track.id, manual=manual)
     assert fetch.call_count == int(manual)

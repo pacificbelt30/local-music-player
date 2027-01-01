@@ -1,5 +1,7 @@
 import { api } from "./api.js";
 import { player } from "./player.js";
+import { isAudio, fileDescription } from "./download-preferences.js";
+import { openRedownload } from "./redownload.js";
 
 const PAGE_SIZE = 50;
 let tracks = [];
@@ -24,7 +26,58 @@ function feedback(message = "", retry) {
   }
 }
 
+const replacing = track => ["pending", "downloading"].includes(track.redownload_status);
+let mediaTimer, mediaVersion = 0, refreshAll = false;
+function displayMedia(row, track) {
+  const status = replacing(track) ? "再取得中" : track.redownload_status === "failed" ? "再取得に失敗" : "";
+  row.querySelector(".saved-media").textContent = [fileDescription(track), status].filter(Boolean).join(" · ");
+  const button = row.querySelector(".redownload-track");
+  button.hidden = !isAudio(track.file_format);
+  button.disabled = replacing(track);
+}
+
+// Update only matching rows. A finished encode must not reset search, scroll,
+// focus, or the offset of a paginated library.
+function scheduleMediaUpdate(delay = 5000) {
+  const version = ++mediaVersion;
+  window.clearTimeout(mediaTimer);
+  const panel = document.getElementById("right-panel");
+  if (document.hidden || !panel?.classList.contains("active")) return;
+  const targets = refreshAll ? tracks : tracks.filter(replacing);
+  if (!targets.length) return;
+  mediaTimer = window.setTimeout(async () => {
+    if (version !== mediaVersion || document.hidden || !panel.classList.contains("active")) return;
+    const current = new Map(targets.map(track => [track.id, track]));
+    const ids = [...current.keys()];
+    try {
+      for (let i = 0; i < ids.length; i += 200) {
+        const page = await api.listTracks({ ids: ids.slice(i, i + 200), limit: 200 });
+        if (version !== mediaVersion) return;
+        for (const value of page) {
+          const track = current.get(value.id);
+          const row = document.querySelector(`#track-grid [data-track-id="${value.id}"]`);
+          if (!track || !row) continue;
+          Object.assign(track, value);
+          displayMedia(row, track);
+        }
+      }
+      refreshAll = false;
+    } catch {
+      // Keep the last known file and retry while the panel is visible.
+    } finally {
+      if (version === mediaVersion) scheduleMediaUpdate();
+    }
+  }, delay);
+}
+
 export function initLibrary() {
+  document.addEventListener("library-redownload", () => {
+    refreshAll = true;
+    scheduleMediaUpdate(0);
+  });
+  const resume = () => scheduleMediaUpdate(0);
+  document.addEventListener("workspace-navigation", resume);
+  document.addEventListener("visibilitychange", resume);
   loadTracks();
   document
     .getElementById("search-input")
@@ -36,6 +89,8 @@ async function loadTracks(params = {}, append = false) {
   if (append && loadingMore) return;
   if (!append) {
     listGeneration++;
+    mediaVersion++;
+    window.clearTimeout(mediaTimer);
     loadingMore = false;
     controller?.abort();
     if (!tracks.length)
@@ -76,6 +131,7 @@ async function loadTracks(params = {}, append = false) {
   } finally {
     if (generation === listGeneration) {
       loadingMore = false;
+      scheduleMediaUpdate();
       container.removeAttribute("aria-busy");
       const button = container.querySelector(".load-more-btn");
       if (button) button.disabled = displayedGeneration !== listGeneration;
@@ -137,8 +193,10 @@ function buildItem(t, index) {
     <div class="track-info">
       <div class="track-title">${escHtml(t.title)}</div>
       <div class="track-artist">${escHtml(t.artist || "Unknown")}</div>
+      <div class="saved-media"></div>
     </div>
     <div class="track-actions">
+      <button class="btn btn-ghost redownload-track" type="button">再取得</button>
       <button class="btn btn-ghost preview-track" type="button" aria-label="${escHtml(t.title)}を試聴">試聴</button>
       <span class="track-duration">${fmt(t.duration_secs)}</span>
       <a class="btn btn-ghost" href="${t.download_url}" download title="ファイルをダウンロード">↓</a>
@@ -150,6 +208,10 @@ function buildItem(t, index) {
     </div>
   `;
 
+  displayMedia(item, t);
+  const redownload = item.querySelector(".redownload-track");
+  redownload.setAttribute("aria-label", t.title + "を再取得");
+  redownload.addEventListener("click", () => openRedownload({track:t}));
   item
     .querySelector(".preview-track")
     .addEventListener("click", () => player.play([t], 0));

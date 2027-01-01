@@ -29,7 +29,9 @@ from app.services import (
     youtube_api_service,
     ytdlp_service,
 )
-from app.services.profiles import BUILTINS, ProfileInput, profile, snapshot
+from app.services.audio_files import saved_format
+from app.services.download_preferences import audio_options
+from app.services.profiles import BUILTINS, ProfileInput, builtin_key, profile, snapshot
 from app.services.workspace_plans import fingerprint, save_plan, get_plan, update_plan
 
 router = APIRouter(prefix="/workspace", tags=["workspace"])
@@ -73,9 +75,14 @@ def create_profile(payload: ProfileInput, db: Session = Depends(get_db)):
 
 @router.put("/profiles/{profile_id}")
 def edit_profile(profile_id: int, payload: ProfileInput, db: Session = Depends(get_db)):
+    if profile_id in BUILTINS:
+        payload.name = BUILTINS[profile_id].name
+        db.merge(AppSetting(key=builtin_key(profile_id), value=payload.model_dump_json()))
+        db.commit()
+        return profile(db, profile_id)
     row = db.get(MediaProfile, profile_id)
     if row is None:
-        raise HTTPException(404, "標準プロファイルはコピーして保存してください")
+        raise HTTPException(404, "プロファイルが見つかりません")
     for key, value in payload.model_dump().items():
         setattr(row, key, value)
     try:
@@ -84,6 +91,17 @@ def edit_profile(profile_id: int, payload: ProfileInput, db: Session = Depends(g
         db.rollback()
         raise HTTPException(409, "同じ名前のプロファイルがあります")
     return profile(db, row.id)
+
+
+@router.post("/profiles/{profile_id}/reset")
+def reset_builtin_profile(profile_id: int, db: Session = Depends(get_db)):
+    if profile_id not in BUILTINS:
+        raise HTTPException(404, "標準プロファイルが見つかりません")
+    row = db.get(AppSetting, builtin_key(profile_id))
+    if row:
+        db.delete(row)
+        db.commit()
+    return profile(db, profile_id)
 
 
 @router.delete("/profiles/{profile_id}", status_code=204)
@@ -97,6 +115,12 @@ def delete_profile(profile_id: int, db: Session = Depends(get_db)):
 
 class ApplyInput(BaseModel):
     sync_ids: list[int] = Field(min_length=1, max_length=100)
+
+
+def _media_changed(fmt, quality, options):
+    return fmt != options["audio_format"] or (
+        fmt not in ("mp4", "webm", "flac") and quality != options["audio_quality"]
+    )
 
 
 def apply_state(db, profile_id, ids):
@@ -116,12 +140,14 @@ def apply_state(db, profile_id, ids):
                     sync.target_scope,
                 ],
                 "tracks": [
-                    (t.id, t.status, t.file_path, t.file_size_bytes, t.celery_task_id)
+                    (t.id, t.status, t.file_path, t.file_size_bytes, t.celery_task_id, t.excluded)
                     for t in tracks
                 ],
             }
         )
-    return {"profile": profile(db, profile_id), "syncs": selected}
+    values = profile(db, profile_id)
+    options = audio_options(db, values["audio_format"], values["audio_quality"])
+    return {"profile": values, "syncs": selected, "options": options}
 
 
 @router.post("/profiles/{profile_id}/preview")
@@ -131,13 +157,10 @@ def preview_apply(profile_id: int, payload: ApplyInput, db: Session = Depends(ge
     files = 0
     size = 0
     for sync in state["syncs"]:
-        changed = (sync["format"], sync["quality"]) != (
-            values["audio_format"],
-            values["audio_quality"],
-        )
+        changed = _media_changed(sync["format"], sync["quality"], state["options"])
         if changed:
-            for _, status, _, bytes_, _ in sync["tracks"]:
-                if status not in ("removed", "skipped"):
+            for _, status, _, bytes_, _, excluded in sync["tracks"]:
+                if status not in ("removed", "skipped") and not excluded:
                     files += 1
                     size += bytes_ or 0
     token, _ = save_plan(
@@ -150,6 +173,7 @@ def preview_apply(profile_id: int, payload: ApplyInput, db: Session = Depends(ge
         "existing_bytes": size,
         "size_is_estimate": True,
         "profile": values,
+        "options": state["options"],
     }
 
 
@@ -209,12 +233,10 @@ def apply_profile(payload: TokenInput, db: Session = Depends(get_db)):
                 raise HTTPException(409, "DLが完了してから適用してください")
         for sync_id in ids:
             sync = require_sync(db, sync_id)
-            changed = (sync.audio_format, sync.audio_quality) != (
-                values["audio_format"],
-                values["audio_quality"],
-            )
-            sync.audio_format = values["audio_format"]
-            sync.audio_quality = values["audio_quality"]
+            options = current["options"]
+            changed = _media_changed(sync.audio_format, sync.audio_quality, options)
+            sync.audio_format = options["audio_format"]
+            sync.audio_quality = options["audio_quality"]
             for key, value in snapshot(db, profile_id).items():
                 setattr(sync, key, value)
             if changed:
@@ -223,7 +245,11 @@ def apply_profile(payload: TokenInput, db: Session = Depends(get_db)):
                     .filter_by(playlist_sync_id=sync_id, excluded=False)
                     .all()
                 ):
-                    if track.status != "removed":
+                    if track.status not in ("removed", "skipped"):
+                        # Existing audio stays playable while we process the reviewed options.
+                        replace = (track.file_path and saved_format(track) in ytdlp_service.AUDIO_FORMATS
+                                   and options["audio_format"] in ytdlp_service.AUDIO_FORMATS)
+                        track.audio_request = {"track_id": track.id, "options": options} if replace else None
                         track.status = "pending"
                         track.error_message = None
                         pending.append(track)

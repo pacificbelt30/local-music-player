@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
+from app.services.audio_files import saved_format
 from app.models import PlaylistSyncTrack, YoutubePlaylistSync, YouTubeOAuthToken
 from app.schemas import (
     PlaylistPrivacyUpdate,
@@ -368,6 +369,8 @@ def update_sync(sync_id: int, payload: YoutubePlaylistSyncUpdate, db: Session = 
         sync.audio_format = payload.audio_format
     if payload.audio_quality is not None:
         sync.audio_quality = payload.audio_quality
+    if sync.audio_format == "flac" and (payload.audio_format or payload.audio_quality):
+        sync.audio_quality = "best"
     if payload.enabled is not None:
         sync.enabled = payload.enabled
     db.commit()
@@ -424,9 +427,10 @@ def _sync_tracks_to_response(tracks):
     result = []
     for t in tracks:
         r = PlaylistSyncTrackResponse.model_validate(t)
+        r.file_format = saved_format(t)
         if t.thumbnail_path:
             r.thumbnail_url = f"/api/v1/youtube/syncs/tracks/{t.id}/thumbnail"
-        if t.status == "complete" and t.file_path:
+        if t.file_path and (t.status == "complete" or t.audio_request):
             r.stream_url = f"/api/v1/youtube/syncs/tracks/{t.id}/stream"
         result.append(r)
     return result

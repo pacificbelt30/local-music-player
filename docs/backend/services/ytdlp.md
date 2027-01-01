@@ -85,7 +85,7 @@ YouTube URL をダウンロードせずに解析し、動画 ID のリストを�
 
 ---
 
-### `download_track(youtube_id, audio_format, audio_quality, progress_hook, base_path) -> dict`
+### `download_track(youtube_id, audio_format, audio_quality, gain_percent, ...) -> dict`
 
 YouTube 動画 ID を指定して音声をダウンロードし、メタデータを返します。
 
@@ -94,8 +94,11 @@ YouTube 動画 ID を指定して音声をダウンロードし、メタデー�
 | 引数 | 型 | 説明 |
 |------|-----|------|
 | `youtube_id` | str | YouTube 動画 ID |
-| `audio_format` | str | `mp3` / `flac` / `aac` / `ogg` |
-| `audio_quality` | str | `192` / `320` / `best` |
+| `audio_format` | str | `mp3` / `m4a` / `flac` / `aac` / `ogg` / `mp4` / `webm` |
+| `audio_quality` | str | `96` / `128` / `160` / `192` / `224` / `256` / `320` / `best` |
+| `gain_percent` | float | 音量の増加率。既定設定は0 |
+| `flac_fallback` | str | FLACの変換失敗時に限って使う代替形式。初期値は `none` |
+| `flac_fallback_quality` | str | 代替保存の音質。初期値は `320` |
 | `progress_hook` | callable \| None | ダウンロード進捗コールバック |
 | `base_path` | Path \| None | 保存先ディレクトリ（デフォルト: `settings.downloads_path`） |
 
@@ -108,48 +111,32 @@ YouTube 動画 ID を指定して音声をダウンロードし、メタデー�
     "artist": "Rick Astley",                    # uploader / channel
     "album": None,                              # playlist_title
     "duration_secs": 213,
-    "file_path": "/downloads/Rick Astley/Never Gonna Give You Up.mp3",
+    "file_path": "/downloads/manual/Never Gonna Give You Up.mp3",
     "file_format": "mp3",
+    "file_quality": "192",
+    "file_bitrate_kbps": 192,
+    "fallback_from": None,
     "file_size_bytes": 5120000,
-    "thumbnail_path": "/downloads/Rick Astley/Never Gonna Give You Up.jpg",
+    "thumbnail_path": None,
 }
 ```
 
-**yt-dlp オプション**
+**音声変換**
 
-```python
-{
-    "format": "bestaudio/best",
-    "outtmpl": "{base_path}/%(uploader)s/%(title)s.%(ext)s",
-    "postprocessors": [...],    # フォーマット変換
-    "writeinfojson": True,      # .info.json を保存
-    "writethumbnail": True,     # サムネイルを保存
-    "noplaylist": True,         # プレイリストは処理しない
-}
-```
+yt-dlp の `bestaudio/best` で取得したファイルを、一時ディレクトリ内でFFmpegに渡します。元の音声がすでに同じ形式でも、指定されたビットレート・音量・無音処理を反映します。FLACは取得した音源のデコード後の音声を可逆圧縮します。動画は従来どおりリマックスします。
 
-**フォーマット変換 (postprocessors)**
+| 保存形式 | エンコーダー | 数値指定 | `best` |
+|---|---|---|---|
+| MP3 | `libmp3lame` | `-b:a` | `-q:a 0` |
+| AAC / M4A | `aac` | `-b:a` | `-q:a 4` |
+| OGG | `libvorbis` | `-b:a` | `-q:a 10` |
+| FLAC | `flac` | 適用なし | 可逆圧縮 |
 
-| フォーマット | postprocessor |
-|------------|--------------|
-| `mp3` | `FFmpegExtractAudio` codec=mp3 quality={192\|320\|0} |
-| `flac` | `FFmpegExtractAudio` codec=flac |
-| `aac` | `FFmpegExtractAudio` codec=aac |
-| `ogg` | `FFmpegExtractAudio` codec=vorbis |
+数値指定のOGGと160 kbpsを超えるMP3では、対応するサンプリング周波数を選びます。低い周波数のMP3で160 kbpsに制限される現象や、Vorbisの初期化エラーを防ぎます。OGGの192 kbps以上はステレオで出力します。
 
-MP3 の quality: `192`→`192`、`320`→`320`、`best`→`0`（最高品質）
+音声の形式・コーデック・再生時間はffprobeで検証します。末尾の無音処理に失敗した場合は末尾の処理を省いて再試行し、FLAC変換が成立せず代替形式が指定されている場合は、同じ入力からその形式で変換します。ネットワークエラーやディスク不足では切り替えません。自動更新時の互換性テストは形式ごとに行い、代替形式による成功は認めません。
 
-**ファイル保存先**
-
-```
-{base_path}/{safe_uploader}/{safe_title}.{ext}
-```
-
-`yt_dlp.utils.sanitize_filename()` でファイル名を安全化します。
-
-**サムネイル検索**
-
-ダウンロード後、`.jpg` → `.png` → `.webp` の順にサムネイルファイルを探します。
+ワーカーは登録先と同じファイルシステムに出力し、曲とジョブの状態を再確認してからファイルを公開します。同形式で差し替える場合はデータベースの更新が終わるまで旧ファイルを保護し、例外時に元へ戻します。別形式や、ほかの曲が使用中のファイルは、重ならない名前で保存します。
 
 **progress_hook**
 

@@ -247,11 +247,15 @@ class TestMp4Download:
 
     def _capture(self, audio_format, gain_percent=0.0, tmp_path=None):
         from app.services import ytdlp_service
+        from pathlib import Path
         captured = {}
 
         def fake_ydl(opts):
             captured.update(opts)
             m = MagicMock()
+            source = Path(opts["outtmpl"].replace("%(ext)s", "webm"))
+            source.write_bytes(b"source")
+            m.prepare_filename.return_value = str(source)
             m.__enter__ = MagicMock(return_value=m)
             m.__exit__ = MagicMock(return_value=False)
             m.extract_info = MagicMock(return_value={
@@ -259,7 +263,12 @@ class TestMp4Download:
             })
             return m
 
-        with patch("app.services.ytdlp_service.yt_dlp.YoutubeDL", side_effect=fake_ydl):
+        def run(cmd, **kwargs):
+            captured["encoder_args"] = cmd
+            Path(cmd[-1]).write_bytes(b"output")
+        with (patch.object(ytdlp_service.yt_dlp, "YoutubeDL", side_effect=fake_ydl),
+              patch.object(ytdlp_service.subprocess, "run", side_effect=run),
+              patch.object(ytdlp_service, "_probe_audio", return_value=192)):
             meta = ytdlp_service.download_track(
                 youtube_id="vid1",
                 audio_format=audio_format,
@@ -328,7 +337,7 @@ class TestMp4Download:
 
     def test_mp3_gain_is_applied(self, tmp_path):
         opts, _ = self._capture("mp3", gain_percent=10.0, tmp_path=tmp_path)
-        assert "-af" in opts.get("postprocessor_args", [])
+        assert "-af" in opts["encoder_args"]
 
     # Metadata
 
@@ -350,7 +359,7 @@ class TestMp4Download:
 
     # Task-level integration
 
-    def test_download_task_passes_mp4_format_to_ytdlp_service(self, db, tmp_path):
+    def test_download_task_passes_mp4_format_to_ytdlp_service(self, db, tmp_path, staged_download):
         """download_playlist_sync_track calls ytdlp_service with audio_format='mp4'."""
         from app.tasks.sync_playlist import download_playlist_sync_track
 
@@ -374,7 +383,7 @@ class TestMp4Download:
         }
         with patch("app.database.SessionLocal", return_value=db):
             with patch("app.tasks.sync_playlist.settings.downloads_path", tmp_path):
-                with patch("app.tasks.sync_playlist.ytdlp_service.download_track", return_value=fake_meta) as mock_dl:
+                with patch("app.tasks.sync_playlist.ytdlp_service.download_track", side_effect=staged_download(fake_meta)) as mock_dl:
                     with patch("app.tasks.sync_playlist._redis.delete"):
                         download_playlist_sync_track.apply(args=[track.id])
 
@@ -384,7 +393,7 @@ class TestMp4Download:
         assert track.status == "complete"
         assert track.file_format == "mp4"
 
-    def test_download_task_passes_webm_format_to_ytdlp_service(self, db, tmp_path):
+    def test_download_task_passes_webm_format_to_ytdlp_service(self, db, tmp_path, staged_download):
         """download_playlist_sync_track calls ytdlp_service with audio_format='webm'."""
         from app.tasks.sync_playlist import download_playlist_sync_track
 
@@ -408,7 +417,7 @@ class TestMp4Download:
         }
         with patch("app.database.SessionLocal", return_value=db):
             with patch("app.tasks.sync_playlist.settings.downloads_path", tmp_path):
-                with patch("app.tasks.sync_playlist.ytdlp_service.download_track", return_value=fake_meta) as mock_dl:
+                with patch("app.tasks.sync_playlist.ytdlp_service.download_track", side_effect=staged_download(fake_meta)) as mock_dl:
                     with patch("app.tasks.sync_playlist._redis.delete"):
                         download_playlist_sync_track.apply(args=[track.id])
 
@@ -718,7 +727,7 @@ class TestFolderNamingMultipleFormats:
         db.refresh(sync)
         assert sync.dir_name == original
 
-    def test_download_task_uses_dir_name_as_base_path_for_mp4(self, db, tmp_path):
+    def test_download_task_uses_dir_name_as_base_path_for_mp4(self, db, tmp_path, staged_download):
         """Download task resolves base_path from sync.dir_name for mp4."""
         from app.tasks.sync_playlist import download_playlist_sync_track
 
@@ -741,7 +750,7 @@ class TestFolderNamingMultipleFormats:
         }
         with patch("app.database.SessionLocal", return_value=db):
             with patch("app.tasks.sync_playlist.settings.downloads_path", tmp_path):
-                with patch("app.tasks.sync_playlist.ytdlp_service.download_track", return_value=fake_meta) as mock_dl:
+                with patch("app.tasks.sync_playlist.ytdlp_service.download_track", side_effect=staged_download(fake_meta)) as mock_dl:
                     with patch("app.tasks.sync_playlist._redis.delete"):
                         download_playlist_sync_track.apply(args=[track.id])
 

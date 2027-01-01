@@ -1,6 +1,6 @@
 """Interrupted downloads recover; healthy workers and conversions stay active."""
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -29,10 +29,11 @@ def test_ended_download_becomes_failed_and_retryable(db, state):
     assert job.status == "failed"
     assert job.finished_at is not None
     assert "ended" in job.error_message
-    with patch("app.tasks.download.download_track.apply_async", return_value=MagicMock(id="retry-task")):
+    with patch("app.tasks.download.download_track.apply_async") as send:
         retried = retry_job(job.id, db)
     assert retried.status == "pending"
-    assert retried.celery_task_id == "retry-task"
+    assert retried.celery_task_id and retried.celery_task_id != "interrupted"
+    send.assert_called_once_with(args=[job.id], task_id=retried.celery_task_id, retry=False)
     assert retried.started_at is None
     assert retried.finished_at is None
     assert retried.error_message is None

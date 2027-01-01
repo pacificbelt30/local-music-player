@@ -18,7 +18,8 @@ from app.models import AppSetting, PlaylistSyncTrack, YoutubePlaylistSync
 from app.services import sync_dirs, youtube_api_service, ytdlp_service
 from app.services.notification import notify
 from app.tasks.celery_app import celery_app
-from app.tasks.scheduler import DEFAULTS
+from app.services.audio_files import publish_audio
+from app.services.download_preferences import audio_options, processing_options
 from app.services.task_lease import exclusive_task, check_lease
 from app.services import sync_history
 
@@ -28,10 +29,6 @@ _redis = redis_lib.from_url(
     socket_timeout=5,
     socket_connect_timeout=5,
 )
-_DEFAULT_GAIN_PERCENT = "0"
-_DEFAULT_SILENCE_TRIM_START_SECS = "2.5"
-_DEFAULT_SILENCE_TRIM_END_SECS = "2.5"
-
 
 def _sync_dir_name(db, sync: YoutubePlaylistSync | None, audio_format: str) -> str:
     """Directory name for a sync's downloads.
@@ -172,6 +169,7 @@ def sync_youtube_playlist(self, playlist_sync_id: int, manual: bool = False) -> 
                 and not track.keep_local
             ):
                 track.status = "removed"
+                track.audio_request = None
                 track.removed_at = datetime.now(timezone.utc)
                 removed.append({"id": track.id, "title": track.title})
 
@@ -335,40 +333,13 @@ def download_playlist_sync_track(self, track_id: int, manual: bool = False) -> N
             track.celery_task_id = None
             db.commit()
             return
-        audio_format = sync.audio_format if sync else "mp3"
-        audio_quality = sync.audio_quality if sync else "192"
-        gain_row = db.get(AppSetting, "download_gain_percent")
-        gain_percent = float(gain_row.value if gain_row else _DEFAULT_GAIN_PERCENT)
-        start_row = db.get(AppSetting, "silence_trim_start_secs")
-        silence_trim_start_secs = float(
-            start_row.value if start_row else _DEFAULT_SILENCE_TRIM_START_SECS
-        )
-        end_row = db.get(AppSetting, "silence_trim_end_secs")
-        silence_trim_end_secs = float(
-            end_row.value if end_row else _DEFAULT_SILENCE_TRIM_END_SECS
-        )
-        ffmpeg_threads_row = db.get(AppSetting, "ffmpeg_threads")
-        ffmpeg_threads = int(
-            ffmpeg_threads_row.value
-            if ffmpeg_threads_row
-            else DEFAULTS["ffmpeg_threads"]
-        )
-        ffmpeg_memory_row = db.get(AppSetting, "ffmpeg_memory_limit_mb")
-        ffmpeg_memory_limit_mb = int(
-            ffmpeg_memory_row.value
-            if ffmpeg_memory_row
-            else DEFAULTS["ffmpeg_memory_limit_mb"]
-        )
-        ffmpeg_concurrency_row = db.get(AppSetting, "celery_worker_concurrency")
-        ffmpeg_concurrent_processes = int(
-            ffmpeg_concurrency_row.value
-            if ffmpeg_concurrency_row
-            else DEFAULTS["celery_worker_concurrency"]
-        )
+        request = track.audio_request
+        media = request["options"] if request else audio_options(db, sync.audio_format, sync.audio_quality)
+        audio_format = media["audio_format"]
 
         # Store in downloads/{dir_name}/, fixed at sync creation
         playlist_name = sync.playlist_name if sync else "unknown"
-        safe_playlist_name = _sync_dir_name(db, sync, audio_format)
+        safe_playlist_name = _sync_dir_name(db, sync, sync.audio_format)
         base_path = settings.downloads_path / safe_playlist_name
         base_path.mkdir(parents=True, exist_ok=True)
 
@@ -403,21 +374,15 @@ def download_playlist_sync_track(self, track_id: int, manual: bool = False) -> N
 
         attempt_id = track.celery_task_id
         for orphan in base_path.glob(f".lmp-{track_id}-*"):
-            if orphan.is_dir():
+            if orphan.is_dir() and not orphan.is_symlink():
                 shutil.rmtree(orphan)
         staging = TemporaryDirectory(prefix=f".lmp-{track_id}-", dir=base_path)
         metadata = ytdlp_service.download_track(
             youtube_id=track.youtube_id,
-            audio_format=audio_format,
-            audio_quality=audio_quality,
-            gain_percent=gain_percent,
-            silence_trim_start_secs=silence_trim_start_secs,
-            silence_trim_end_secs=silence_trim_end_secs,
+            **media,
+            **processing_options(db),
             progress_hook=progress_hook,
             base_path=Path(staging.name),
-            ffmpeg_threads=ffmpeg_threads,
-            ffmpeg_memory_limit_mb=ffmpeg_memory_limit_mb,
-            ffmpeg_concurrent_processes=ffmpeg_concurrent_processes,
         )
 
         check_lease()
@@ -434,32 +399,27 @@ def download_playlist_sync_track(self, track_id: int, manual: bool = False) -> N
                         thumbnail_path=metadata.get("thumbnail_path"),
                     )
                 )
-            elif staging is not None:
+            elif staging is not None and not request:
                 for file in Path(staging.name).iterdir():
                     file.replace(base_path / file.name)
             if deleted is not None:
                 db.delete(deleted)
                 db.commit()
             return
-        # Publish only after checking the row still exists. Each attempt writes
-        # into its own temporary directory, so expired workers cannot corrupt it.
-        moves = [(file, base_path / file.name) for file in Path(staging.name).iterdir()]
-        for file, target in moves:
-            for key in ("file_path", "thumbnail_path"):
-                if metadata.get(key) == str(file):
-                    metadata[key] = str(target)
+        # The output is still private until the original row and attempt are claimed.
+        previous_thumbnail = track.thumbnail_path
+        metadata.setdefault("file_format", audio_format)
         updated = (
             db.query(PlaylistSyncTrack)
             .filter(
                 PlaylistSyncTrack.id == track_id,
-                PlaylistSyncTrack.status != "removed",
+                PlaylistSyncTrack.status == "downloading",
+                PlaylistSyncTrack.excluded == False,
                 PlaylistSyncTrack.celery_task_id == attempt_id,
             )
             .update(
                 {
                     "status": "complete",
-                    "file_path": metadata["file_path"],
-                    "thumbnail_path": metadata.get("thumbnail_path"),
                 },
                 synchronize_session=False,
             )
@@ -475,27 +435,30 @@ def download_playlist_sync_track(self, track_id: int, manual: bool = False) -> N
                 )
             return
         check_lease()
-        for file, target in moves:
-            file.replace(target)
-        track.title = metadata["title"]
-        track.artist = metadata.get("artist")
-        track.duration_secs = metadata.get("duration_secs")
-        track.file_path = metadata["file_path"]
-        track.file_format = metadata.get("file_format")
-        track.file_size_bytes = metadata.get("file_size_bytes")
-        track.thumbnail_path = metadata.get("thumbnail_path")
-        track.status = "complete"
-        track.downloaded_at = datetime.now(timezone.utc)
-        track.error_message = None
         _redis.delete(f"pstrack:{track_id}:progress")
-        if recovering:
-            sync_history.record(
-                db,
-                sync_id,
-                "download_recovered",
-                tracks=[{"id": track.id, "title": track.title}],
-            )
-        db.commit()
+        with publish_audio(db, track, metadata, Path(staging.name)):
+            if not request:
+                track.title = metadata["title"]
+                track.artist = metadata.get("artist")
+            track.duration_secs = metadata.get("duration_secs") or track.duration_secs
+            track.file_path = metadata["file_path"]
+            track.file_format = metadata.get("file_format")
+            track.file_size_bytes = metadata.get("file_size_bytes")
+            track.file_quality = metadata.get("file_quality")
+            track.file_bitrate_kbps = metadata.get("file_bitrate_kbps")
+            track.fallback_from = metadata.get("fallback_from")
+            track.thumbnail_path = metadata.get("thumbnail_path") or previous_thumbnail
+            track.status = "complete"
+            track.audio_request = None
+            track.downloaded_at = datetime.now(timezone.utc)
+            track.error_message = None
+            if recovering:
+                sync_history.record(
+                    db, sync_id, "download_recovered",
+                    tracks=[{"id": track.id, "title": track.title}],
+                )
+            check_lease()
+            db.commit()
 
         notify(
             "notify_on_download_complete",
@@ -516,26 +479,26 @@ def download_playlist_sync_track(self, track_id: int, manual: bool = False) -> N
     except Exception as exc:
         db.rollback()
         track = db.get(PlaylistSyncTrack, track_id)
-        if track is None or track.celery_task_id != attempt_id:
+        if (track is None or track.celery_task_id != attempt_id
+                or track.status in ("removed", "complete", "skipped")):
             return
-        if track:
-            track.status = "failed"
-            track.error_message = str(exc)[:500]
-            sync_history.failure(
-                db,
-                track.playlist_sync_id,
-                "download_failed",
-                tracks=[{"id": track.id, "title": track.title}],
-                error=track.error_message,
-            )
-            try:
-                db.commit()
-            except Exception:
-                pass
+        track.status = "failed"
+        track.error_message = str(exc)[:500]
+        sync_history.failure(
+            db,
+            track.playlist_sync_id,
+            "download_failed",
+            tracks=[{"id": track.id, "title": track.title}],
+            error=track.error_message,
+        )
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
         notify(
             "notify_on_download_failed",
             "ダウンロード失敗",
-            f"**{track.title if track else track_id}**\n```{str(exc)[:300]}```",
+            f"**{track.title or track_id}**\n```{str(exc)[:300]}```",
             0xED4245,
         )
         raise self.retry(exc=exc, countdown=30 * (2**self.request.retries))

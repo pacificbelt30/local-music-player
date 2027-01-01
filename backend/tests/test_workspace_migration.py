@@ -47,6 +47,13 @@ def test_workspace_migration_preserves_existing_downloads(tmp_path):
             "SELECT title,file_path,status,removed_at,keep_local,excluded FROM playlist_sync_tracks"
         ).fetchone() == ("Saved", "/downloads/Legacy/saved.mp3", "complete", None, 0, 0)
         assert conn.execute(
+            "SELECT file_quality,file_bitrate_kbps,fallback_from,audio_request FROM playlist_sync_tracks"
+        ).fetchone() == (None, None, None, None)
+        assert {"file_quality", "file_bitrate_kbps", "fallback_from"} <= {
+            row[1] for row in conn.execute("PRAGMA table_info(tracks)")
+        }
+        assert "audio_request" in {row[1] for row in conn.execute("PRAGMA table_info(download_jobs)")}
+        assert conn.execute(
             "SELECT profile_id,target_scope FROM youtube_playlist_syncs"
         ).fetchone() == (None, "downloads")
         conn.execute(
@@ -57,6 +64,8 @@ def test_workspace_migration_preserves_existing_downloads(tmp_path):
         )
     migrate("downgrade", "18b9c0d1e2f3")
     with sqlite3.connect(path) as conn:
+        assert "file_quality" not in {row[1] for row in conn.execute("PRAGMA table_info(tracks)")}
+        assert "audio_request" not in {row[1] for row in conn.execute("PRAGMA table_info(playlist_sync_tracks)")}
         assert conn.execute(
             "SELECT file_path,status FROM playlist_sync_tracks"
         ).fetchone() == ("/downloads/Legacy/saved.mp3", "complete")

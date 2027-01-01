@@ -1,11 +1,12 @@
 """Named media preferences; syncs keep snapshots until explicitly reapplied."""
 
-from fastapi import HTTPException
-from pydantic import BaseModel, Field, model_validator
 from typing import Literal
 
-from app.models import MediaProfile
-from app.schemas import MediaFormat, AudioQuality
+from fastapi import HTTPException
+from pydantic import BaseModel, Field, model_validator
+
+from app.models import AppSetting, MediaProfile
+from app.schemas import AudioQuality, MediaFormat
 
 
 class ProfileInput(BaseModel):
@@ -19,6 +20,8 @@ class ProfileInput(BaseModel):
     @model_validator(mode="after")
     def destination(self):
         self.name = self.name.strip()
+        if self.audio_format == "flac":
+            self.audio_quality = "best"
         if not self.name:
             raise ValueError("名前を入力してください")
         if bool(self.target_folder_id) != bool(self.target_device_id):
@@ -33,9 +36,20 @@ BUILTINS = {
 }
 
 
+def builtin_key(profile_id):
+    return f"builtin-profile:{profile_id}"
+
+
 def profile(db, profile_id):
     if profile_id in BUILTINS:
-        return {"id": profile_id, **BUILTINS[profile_id].model_dump(), "builtin": True}
+        row = db.get(AppSetting, builtin_key(profile_id))
+        value = ProfileInput.model_validate_json(row.value) if row else BUILTINS[profile_id]
+        return {
+            "id": profile_id,
+            **value.model_dump(),
+            "builtin": True,
+            "customized": row is not None,
+        }
     row = db.get(MediaProfile, profile_id)
     if row is None:
         raise HTTPException(404, "プロファイルが見つかりません")
@@ -53,8 +67,5 @@ def snapshot(db, profile_id):
     return {
         "profile_id": value["id"],
         "profile_name": value["name"],
-        **{
-            key: value[key]
-            for key in ("target_folder_id", "target_device_id", "target_scope")
-        },
+        **{key: value[key] for key in ("target_folder_id", "target_device_id", "target_scope")},
     }
