@@ -18,6 +18,17 @@ from app.config import settings
 AUDIO_FORMATS = ("mp3", "flac", "aac", "ogg", "m4a")
 VIDEO_FORMATS = ("mp4", "webm")
 
+# One layer owns retries: Celery rechecks the shared YouTube pause before
+# trying again. Never accept an incomplete stream when a fragment is refused.
+YOUTUBE_REQUEST_OPTIONS = {
+    "sleep_interval_requests": 1,
+    "concurrent_fragment_downloads": 1,
+    "retries": 0,
+    "extractor_retries": 0,
+    "fragment_retries": 0,
+    "skip_unavailable_fragments": False,
+}
+
 
 def _effective_ffmpeg_threads(ffmpeg_threads: int | None = None) -> int:
     return settings.ffmpeg_threads if ffmpeg_threads is None else ffmpeg_threads
@@ -355,6 +366,7 @@ def get_playlist_info(url: str) -> dict:
         from app.services.ytdlp_process import call
         return call("get_playlist_info", {"url": url}, timeout=180)
     ydl_opts = {
+        **YOUTUBE_REQUEST_OPTIONS,
         "quiet": True,
         "no_warnings": True,
         "extract_flat": True,
@@ -394,6 +406,7 @@ def resolve_url(url: str) -> list[dict[str, Any]]:
         from app.services.ytdlp_process import call
         return call("resolve_url", {"url": url}, timeout=180)
     ydl_opts = {
+        **YOUTUBE_REQUEST_OPTIONS,
         "quiet": True,
         "no_warnings": True,
         "extract_flat": True,
@@ -454,6 +467,7 @@ def download_track(
         "format": _format_selector(audio_format),
         "writeinfojson": False,
         "writethumbnail": False,
+        **YOUTUBE_REQUEST_OPTIONS,
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,

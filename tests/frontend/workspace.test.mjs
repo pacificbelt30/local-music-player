@@ -64,6 +64,9 @@ async function setup(t, options = {}) {
     issues: options.issues || [],
     refreshes: 0,
   };
+  state.rate = options.rate || { status_code: null, remaining_seconds: 0 };
+  state.rateReads = 0;
+  api.youtubeRate = async () => { state.rateReads++; return state.rate; };
   api.workspace = async (method, path, body) => {
     state.calls.push({ method, path, body });
     const handler = state.handlers.get(method + " " + path);
@@ -457,4 +460,21 @@ test("changing the selection invalidates a delayed redownload preview", async (t
   assert.equal(button("この内容で適用・再取得"), undefined);
   assert.equal(document.querySelector(".profile-apply-result").textContent, "");
   assert.equal(s.count("POST", "/profiles/apply"), 0);
+});
+
+test("rate limit is shared across panels, cleared on resume, and not polled in the background", async t => {
+  const s = await setup(t, { rate: {status_code:403, remaining_seconds:74} });
+  const notices = [...document.querySelectorAll(".panel > .youtube-rate-notice")];
+  assert.equal(notices.length, 4);
+  assert.ok(notices.every(n => !n.hidden && /HTTP 403/.test(n.textContent) && /自動/.test(n.textContent)));
+  await s.poll();
+  assert.equal(s.state.rateReads, 1);
+  Object.defineProperty(document, "hidden", {value:true, configurable:true});
+  document.dispatchEvent(new s.dom.window.Event("youtube-rate-changed"));
+  assert.equal(s.state.rateReads, 1);
+  Object.defineProperty(document, "hidden", {value:false, configurable:true});
+  s.state.rate = {status_code:null, remaining_seconds:0};
+  document.dispatchEvent(new s.dom.window.Event("youtube-rate-changed"));
+  await until(() => notices.every(n => n.hidden && n.textContent === ""));
+  assert.equal(s.state.rateReads, 2);
 });

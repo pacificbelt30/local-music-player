@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
+from redis.exceptions import RedisError
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy import case, func, or_, and_
@@ -25,7 +26,7 @@ from app.schemas import (
     PlaylistSyncTrackResponse,
     PlaylistSyncTrackPage,
 )
-from app.services import sync_dirs, youtube_api_service, ytdlp_service
+from app.services import sync_dirs, youtube_api_service, ytdlp_service, youtube_rate
 from app.api.stream import _range_response
 
 router = APIRouter(prefix="/youtube", tags=["youtube"])
@@ -205,15 +206,39 @@ def revoke_auth(db: Session = Depends(get_db)):
 # ── Playlists from account ────────────────────────────────────────────────────
 
 @router.get("/playlists", response_model=list[YouTubePlaylistInfo])
-def list_account_playlists(db: Session = Depends(get_db)):
+def list_account_playlists(include_durations: bool = True, db: Session = Depends(get_db)):
     access_token = youtube_api_service.get_fresh_access_token(db)
     if not access_token:
         raise HTTPException(status_code=401, detail="Not authenticated with YouTube")
     try:
-        items = youtube_api_service.get_my_playlists(access_token)
+        items = youtube_api_service.get_my_playlists(access_token, include_durations=include_durations)
+    except (youtube_rate.WaitForYouTube, youtube_rate.YouTubeRefused) as exc:
+        raise youtube_rate.http_error(exc) from exc
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"YouTube API error: {e}")
     return [YouTubePlaylistInfo(**item) for item in items]
+
+
+@router.get("/playlists/{playlist_id}/duration")
+def playlist_duration(playlist_id: str, db: Session = Depends(get_db)):
+    access_token = youtube_api_service.get_fresh_access_token(db)
+    if not access_token:
+        raise HTTPException(401, "Not authenticated with YouTube")
+    try:
+        total = youtube_api_service.get_playlist_total_duration(playlist_id, access_token)
+    except (youtube_rate.WaitForYouTube, youtube_rate.YouTubeRefused) as exc:
+        raise youtube_rate.http_error(exc) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "総再生時間を取得できませんでした") from exc
+    return {"total_duration_secs": total}
+
+
+@router.get("/rate")
+def rate_status():
+    try:
+        return youtube_rate.status()
+    except RedisError as exc:
+        raise HTTPException(503, "YouTubeの取得状況を確認できません") from exc
 
 
 @router.patch("/playlists/{playlist_id}/privacy")
@@ -243,6 +268,8 @@ def change_playlist_privacy(
                 ),
             )
         raise HTTPException(status_code=502, detail=f"YouTube API error: {e}")
+    except (youtube_rate.WaitForYouTube, youtube_rate.YouTubeRefused) as exc:
+        raise youtube_rate.http_error(exc) from exc
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"YouTube API error: {e}")
     return {"playlist_id": playlist_id, "privacy_status": payload.privacy_status}
@@ -289,7 +316,10 @@ def create_sync(payload: YoutubePlaylistSyncCreate, db: Session = Depends(get_db
         if not payload.source_url:
             raise HTTPException(status_code=422, detail="source_url is required for URL-based sync")
         try:
-            info = ytdlp_service.get_playlist_info(payload.source_url)
+            with youtube_rate.access(db):
+                info = ytdlp_service.get_playlist_info(payload.source_url)
+        except (youtube_rate.WaitForYouTube, youtube_rate.YouTubeRefused) as exc:
+            raise youtube_rate.http_error(exc) from exc
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e))
         except Exception as e:

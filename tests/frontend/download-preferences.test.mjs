@@ -145,6 +145,7 @@ test('audio presets, bitrate list and opt-in FLAC fallback persist only after sa
   assert.deepEqual(s.writes, [{
     default_audio_format:"flac", default_audio_quality:"best", account_playlist_method:"api",
     flac_fallback:"mp3", flac_fallback_quality:"256",
+    youtube_download_interval_seconds:10, youtube_cooldown_minutes:15,
   }]);
   assert.equal(currentDownloadPreferences().flac_fallback_quality, "256");
   s.change("default_audio_format", "aac");
@@ -168,4 +169,26 @@ test("settings open one-time re-download with the selected format, without chang
   dialog.querySelector(".redownload-close").click();
   assert.equal(document.querySelector(".redownload-dialog"), null);
   assert.equal(s.writes.length, 0);
+});
+
+test("the pacing inputs use numeric settings and prevent accidental unthrottled downloads", async t => {
+  const s = await setup(t);
+  const interval = "youtube_download_interval_seconds";
+  const cooldown = "youtube_cooldown_minutes";
+  assert.equal(s.field(interval).value, "10");
+  assert.equal(s.field(cooldown).value, "15");
+  for (const [key, invalid] of [[interval, "0"], [interval, "301"], [cooldown, "0"], [cooldown, "121"], [cooldown, "1.5"]]) {
+    s.change(key, invalid);
+    s.submit();
+    assert.equal(s.writes.length, 0);
+    s.change(key, "20");
+  }
+  s.change(interval, "25");
+  s.change(cooldown, "45");
+  s.submit();
+  await s.ready();
+  assert.equal(s.writes[0][interval], 25);
+  assert.equal(s.writes[0][cooldown], 45);
+  assert.equal(currentDownloadPreferences()[interval], 25);
+  assert.equal(currentDownloadPreferences()[cooldown], 45);
 });

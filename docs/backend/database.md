@@ -242,5 +242,7 @@ alembic downgrade -1                         # 1 つ前に戻す
 | `builtin-profile:{id}` | — | 標準プロファイルの変更内容 |
 | `url_sync_interval_minutes` | `60` | URL 再解決の間隔（分）、`0` で無効 |
 | `youtube_sync_interval_minutes` | `60` | YouTube 同期の間隔（分）、`0` で無効 |
+| `youtube_download_interval_seconds` | `10` | YouTubeのダウンロード開始間隔（1〜300秒） |
+| `youtube_cooldown_minutes` | `15` | YouTubeによる取得制限時の最初の待ち時間（1〜120分） |
 | `url_sync_last_run` | — | URL 同期の最終実行日時（ISO 形式） |
 | `youtube_sync_last_run` | — | YouTube 同期の最終実行日時（ISO 形式） |

@@ -2,6 +2,7 @@ from datetime import datetime, timezone, timedelta
 
 from app.database import SessionLocal
 from app.models import AppSetting, UrlSource, YoutubePlaylistSync, YouTubeOAuthToken
+from app.services import youtube_rate
 from app.tasks.celery_app import celery_app
 
 DEFAULTS = {
@@ -13,6 +14,8 @@ DEFAULTS = {
     "account_playlist_method": "url",
     "url_sync_interval_minutes": "60",
     "youtube_sync_interval_minutes": "60",
+    "youtube_download_interval_seconds": "10",
+    "youtube_cooldown_minutes": "15",
     "download_gain_percent": "0",
     "silence_trim_start_secs": "2.5",
     "silence_trim_end_secs": "2.5",
@@ -66,7 +69,7 @@ def periodic_playlist_refresh() -> None:
     db = SessionLocal()
     try:
         interval = int(_get(db, "url_sync_interval_minutes"))
-        if not _is_due(db, "url_sync_last_run", interval):
+        if not _is_due(db, "url_sync_last_run", interval) or youtube_rate.paused():
             return
 
         _set(db, "url_sync_last_run", datetime.now(timezone.utc).isoformat())
@@ -89,7 +92,7 @@ def periodic_youtube_playlist_sync() -> None:
     db = SessionLocal()
     try:
         interval = int(_get(db, "youtube_sync_interval_minutes"))
-        if not _is_due(db, "youtube_sync_last_run", interval):
+        if not _is_due(db, "youtube_sync_last_run", interval) or youtube_rate.paused():
             return
 
         _set(db, "youtube_sync_last_run", datetime.now(timezone.utc).isoformat())

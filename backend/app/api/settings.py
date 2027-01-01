@@ -23,6 +23,8 @@ class SyncSettings(BaseModel):
     account_playlist_method: Literal["url", "api"] = "url"
     url_sync_interval_minutes: int
     youtube_sync_interval_minutes: int
+    youtube_download_interval_seconds: int
+    youtube_cooldown_minutes: int
     download_gain_percent: float
     silence_trim_start_secs: float
     silence_trim_end_secs: float
@@ -56,6 +58,8 @@ class SyncSettingsUpdate(BaseModel):
     account_playlist_method: Literal["url", "api"] | None = None
     url_sync_interval_minutes: int | None = None
     youtube_sync_interval_minutes: int | None = None
+    youtube_download_interval_seconds: int | None = Field(default=None, ge=1, le=300, strict=True)
+    youtube_cooldown_minutes: int | None = Field(default=None, ge=1, le=120, strict=True)
     download_gain_percent: float | None = None
     silence_trim_start_secs: float | None = None
     silence_trim_end_secs: float | None = None
@@ -120,6 +124,8 @@ def _read(db: Session) -> SyncSettings:
         account_playlist_method=get("account_playlist_method"),
         url_sync_interval_minutes=int(get("url_sync_interval_minutes")),
         youtube_sync_interval_minutes=int(get("youtube_sync_interval_minutes")),
+        youtube_download_interval_seconds=int(get("youtube_download_interval_seconds")),
+        youtube_cooldown_minutes=int(get("youtube_cooldown_minutes")),
         download_gain_percent=float(get("download_gain_percent")),
         silence_trim_start_secs=float(get("silence_trim_start_secs")),
         silence_trim_end_secs=float(get("silence_trim_end_secs")),

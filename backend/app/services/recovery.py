@@ -77,6 +77,7 @@ def classify(message, api=False):
             "network",
             "503",
             "502",
+            "403",
             "429",
             "一時",
             "通信",

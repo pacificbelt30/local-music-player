@@ -65,7 +65,7 @@ backend/
 | `uvicorn[standard]` | ≥0.29.0 | ASGI サーバー |
 | `sqlalchemy` | ≥2.0.30 | ORM |
 | `alembic` | ≥1.13.1 | DB マイグレーション |
-| `celery[redis]` | ≥5.4.0 | 非同期タスクキュー |
+| `celery[redis]` | ≥5.6.0 | 非同期タスクキュー |
 | `redis` | ≥5.0.4 | Redis クライアント |
 | `yt-dlp` | ≥2024.5.1 | YouTube ダウンロード |
 | `pydantic-settings` | ≥2.2.1 | 設定管理 |

@@ -10,7 +10,7 @@ import tempfile
 import urllib.request
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, field_validator
 from yt_dlp.version import __version__
 
 from app.config import settings
+from app.services import youtube_rate
 
 DEFAULT_TEST_VIDEO_URL = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 
@@ -217,6 +218,8 @@ def run_probe(installation, config, options):
         if version_key(result["version"]) != version_key(installation["version"]):
             raise ValueError("Loaded yt-dlp version differs from the selected version")
         return {"passed": True, **result}
+    except youtube_rate.WaitForYouTube:
+        raise
     except Exception as exc:
         return {"passed": False, "version": installation["version"], "error": str(exc)[-4000:]}
 
@@ -230,9 +233,13 @@ def check(*, force=False):
             if not force:
                 if not config.enabled:
                     return state
-                last = state.get("last_checked_at")
+                retry_at = state.get("retry_at")
+                if state["status"] == "deferred" and retry_at and now < datetime.fromisoformat(retry_at):
+                    return state
+                last = state.get("last_checked_at") if state["status"] != "deferred" else None
                 if last and (now - datetime.fromisoformat(last)).total_seconds() < config.interval_minutes * 60:
                     return state
+            state.pop("retry_at", None)
             state.update(last_checked_at=now.isoformat(), status="checking", error=None, tests=None, candidate=None)
             save_state(state)
             candidate = None
@@ -244,6 +251,9 @@ def check(*, force=False):
                 elif not config.video_url or not config.playlist_url:
                     state.update(status="needs_configuration", error="検証用の公開プレイリストを設定してください。動画には既定の短い動画を使用できます")
                 else:
+                    paused = youtube_rate.status()["remaining_seconds"]
+                    if paused:
+                        raise youtube_rate.WaitForYouTube(paused)
                     state.update(status="installing", candidate={"version": version})
                     save_state(state)
                     candidate = install(version)
@@ -263,6 +273,13 @@ def check(*, force=False):
                         state.update(status="rejected" if baseline["passed"] else "inconclusive", error=tested["error"])
                         shutil.rmtree(candidate["path"], ignore_errors=True)
                         state["candidate"] = {"version": version}
+            except youtube_rate.WaitForYouTube as exc:
+                # A rate limit says nothing about API compatibility.
+                retry_at = datetime.now(timezone.utc) + timedelta(seconds=max(300, exc.seconds))
+                state.update(status="deferred", retry_at=retry_at.isoformat(), error=str(exc))
+                if candidate:
+                    shutil.rmtree(candidate["path"], ignore_errors=True)
+                    state["candidate"] = {"version": version}
             except Exception as exc:
                 state.update(status="failed", error=str(exc)[-4000:])
                 if candidate and candidate != state["active"]:

@@ -91,7 +91,14 @@ def call(operation, arguments, *, installation=None, timeout=3600, progress_hook
                         "PostProcessingError": yt_dlp.utils.PostProcessingError,
                         "ValueError": ValueError,
                     }
-                    raise error_types.get(message["error_type"], RuntimeError)(message["message"])
+                    if message.get("deferred_seconds"):
+                        from app.services.youtube_rate import WaitForYouTube
+                        raise WaitForYouTube(message["deferred_seconds"])
+                    error = error_types.get(message["error_type"], RuntimeError)(message["message"])
+                    if message.get("youtube_status") in (403, 429):
+                        error.youtube_status = message["youtube_status"]
+                        error.youtube_retry_after = message.get("youtube_retry_after", 0)
+                    raise error
             code = process.wait(timeout=max(0.01, deadline - time.monotonic()))
             if code or result is None:
                 errors.seek(0, 2)

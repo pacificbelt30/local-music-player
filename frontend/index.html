@@ -31,6 +31,7 @@
   <div class="panel left-panel" id="left-panel">
 
     <div class="page-heading"><div><span class="eyebrow">DOWNLOADS</span><h1>ダウンロード</h1><p>URLを追加して、取得状況を確認できます。</p></div></div>
+    <p class="youtube-rate-notice" role="status" hidden></p>
     <button type="button" id="downloads-open-intake" class="btn btn-primary">URL・名前からまとめて追加</button>
     <details class="legacy-add"><summary>URLを個別に追加</summary>
     <form class="add-url-form" id="add-url-form">
@@ -71,6 +72,7 @@
   <div class="panel playlists-panel active" id="playlists-panel">
 
     <div class="page-heading"><div><span class="eyebrow">PLAYLIST SYNC</span><h1>同期</h1><p>プレイリストの取得と同期状況をまとめて管理。</p></div><button type="button" class="btn btn-primary" id="open-sync-add">＋ URL・名前から追加</button></div>
+    <p class="youtube-rate-notice" role="status" hidden></p>
     <div class="sync-overview" aria-label="同期の概要">
       <div><span>登録済み</span><strong id="sync-total">—</strong><small>プレイリスト</small></div>
       <div><span>自動同期が有効</span><strong id="sync-enabled">—</strong><small>プレイリスト</small></div>
@@ -106,6 +108,7 @@
   <div class="panel right-panel" id="right-panel">
 
     <div class="page-heading"><div><span class="eyebrow">SAVED FILES</span><h1>ファイル</h1><p>保存済みファイルの検索・取得・削除。必要なときだけ試聴できます。</p></div></div>
+    <p class="youtube-rate-notice" role="status" hidden></p>
     <div class="library-toolbar">
       <input type="search" id="search-input" placeholder="タイトル・アーティストで検索">
     </div>
@@ -118,6 +121,7 @@
   </div>
   <section class="panel settings-panel" id="settings-panel">
     <div class="page-heading"><div><span class="eyebrow">PREFERENCES</span><h1>設定</h1><p>外部サービスとの接続と、自動処理を設定します。</p></div></div>
+    <p class="youtube-rate-notice" role="status" hidden></p>
     <section class="settings-block download-preferences-block" aria-labelledby="download-preferences-title">
       <div class="settings-section-heading"><h2 id="download-preferences-title">ダウンロード・取得方式</h2><span class="settings-section-note">新しく追加する曲の既定値</span></div>
       <form id="download-preferences-form">
@@ -141,6 +145,14 @@
         </div>
         <label class="syncthing-field preference-method"><span>アカウントのプレイリスト取得方式</span><select name="account_playlist_method"><option value="url">共有URL（API不要）</option><option value="api">YouTube API</option></select></label>
         <p class="muted-hint">非公開プレイリストはAPI方式で取得します。公開・限定公開の共有URLは同期画面から追加できます。</p>
+        <fieldset class="youtube-pace">
+          <legend>YouTubeの取得ペース</legend>
+          <div class="preference-fields">
+            <label class="syncthing-field"><span>開始間隔（秒）</span><input type="number" name="youtube_download_interval_seconds" min="1" max="300" step="1" required aria-describedby="youtube-pace-help"></label>
+            <label class="syncthing-field"><span>取得を拒否されたときの待ち時間（分）</span><input type="number" name="youtube_cooldown_minutes" min="1" max="120" step="1" required aria-describedby="youtube-pace-help"></label>
+          </div>
+          <p class="muted-hint" id="youtube-pace-help">同期や再取得も含めて、1曲ずつ開始します。開始間隔は1〜300秒、最初の待ち時間は1〜120分です。制限が続くと待ち時間を延ばし、自動で再開します。</p>
+        </fieldset>
         <div class="preference-save-row"><button class="btn btn-primary" type="submit" disabled>設定を保存</button><button class="btn btn-ghost" type="button" id="download-preferences-retry" hidden>再読込</button><span id="download-preferences-status" role="status" aria-live="polite">設定を読み込み中…</span></div>
       </form>
       <div class="redownload-entry">
@@ -274,7 +286,7 @@
         <label class="syncthing-field"><span>検証用の公開動画（60秒以内）</span><input type="url" name="video_url" placeholder="https://www.youtube.com/watch?v=jNQXAC9IVRw"><small>既定は「Me at the zoo」（約19秒）です。空欄にすると既定の動画を使用します。</small></label>
         <label class="syncthing-field"><span>検証用の公開プレイリスト（少数の動画）</span><input type="url" name="playlist_url" placeholder="https://www.youtube.com/playlist?list=..."></label>
         <label class="syncthing-field"><span>検証用チャンネル（任意）</span><input type="url" name="channel_url" placeholder="https://www.youtube.com/@..."></label>
-        <p>更新時は現行版と候補版で音声5形式・動画2形式を検証します。テスト用ファイルは削除され、ライブラリには登録されません。</p>
+        <p>更新時は現行版と候補版で検証動画を各1回取得し、音声5形式・動画2形式はローカルで検証します。テスト用ファイルは削除され、ライブラリには登録されません。</p>
         <div class="syncthing-config-actions">
           <button type="submit" class="btn btn-primary">更新設定を保存</button>
           <button type="button" id="ytdlp-check" class="btn">今すぐ確認</button>

@@ -29,6 +29,8 @@ def sync_youtube_playlist(self, playlist_sync_id: int) -> None
 | エラー種別 | 挙動 |
 |-----------|------|
 | OAuth トークンエンドポイントからの `400 Bad Request` | リトライせず即終了。`YoutubePlaylistSync.last_error` にメッセージを保存（リフレッシュトークンの失効が原因。再認証で解消） |
+| YouTubeの取得制限 | [ダウンロード共通の待ち時間](download.md)に従い自動で再開。取得を開始できずに待機した回数はリトライに含めません |
+| 権限不足の401・403 | 同期エラーを記録。自動での即時再試行を省きます |
 | その他の例外 | 最大 2 回リトライ（60 秒後）。`last_error` にエラーメッセージを保存 |
 | 正常終了 | `last_error` を `None` にクリア |
 
@@ -44,7 +46,7 @@ def download_playlist_sync_track(self, track_id: int) -> None
 ```
 
 **キュー**: `downloads`  
-**最大リトライ**: 3 回（失敗時 30・60・120 秒後）
+**最大リトライ**: 3 回（通常エラー時は30・60・120秒後。YouTubeの取得制限時は共通の待ち時間を適用）
 
 **保存先**
 

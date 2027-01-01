@@ -1649,3 +1649,17 @@ input,select,textarea { font-size:13px; border-radius:5px; box-shadow:none; }
 }
 .sync-media { display:flex; align-items:baseline; justify-content:space-between; gap:6px 12px; flex-wrap:wrap; }
 .sync-media .redownload-playlist { font-size:12px; padding:6px 0; }
+
+.youtube-pace { border:0; min-width:0; margin-top:22px; }
+.youtube-pace legend { font-size:14px; font-weight:600; margin-bottom:12px; }
+.youtube-pace .preference-fields { align-items:end; }
+.youtube-pace input { width:100%; min-height:44px; font-variant-numeric:tabular-nums; }
+.youtube-rate-notice {
+  margin:0 0 18px; padding:12px 16px; line-height:1.8; font-size:13px;
+  border:1px solid var(--border); border-left:3px solid var(--warning);
+  border-radius:6px; background:var(--surface); color:var(--text);
+  font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+}
+.redownload-dialog .youtube-rate-notice { margin-top:14px; }
+.yt-pl-meta-row .yt-duration-btn { font-size:12px; min-height:28px; }
+.yt-pl-meta-row .error-msg { margin:0; font-size:12px; }

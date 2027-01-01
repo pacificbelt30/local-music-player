@@ -14,7 +14,7 @@ export function initSettings() {
   async function refreshUpdateStatus(loadConfig = false) {
     try {
       const state = await api.ytdlpStatus();
-      const labels = {idle: "待機中", checking: "新版を確認中", installing: "候補版を導入中", testing: "動作検証中", updated: "更新完了", up_to_date: "最新版を使用中", needs_configuration: "検証用URLの設定待ち", rejected: "候補版の検証失敗・現行版を維持", inconclusive: "両版の検証失敗・現行版を維持", failed: "更新失敗・現行版を維持", interrupted: "更新中断・現行版を維持", rolled_back: "切り戻し完了・自動更新は停止中"};
+      const labels = {deferred: "YouTubeの取得制限により検証を保留中", idle: "待機中", checking: "新版を確認中", installing: "候補版を導入中", testing: "動作検証中", updated: "更新完了", up_to_date: "最新版を使用中", needs_configuration: "検証用URLの設定待ち", rejected: "候補版の検証失敗・現行版を維持", inconclusive: "両版の検証失敗・現行版を維持", failed: "更新失敗・現行版を維持", interrupted: "更新中断・現行版を維持", rolled_back: "切り戻し完了・自動更新は停止中"};
       const checked = state.last_checked_at ? new Date(state.last_checked_at).toLocaleString() : "未確認";
       document.getElementById("ytdlp-status").textContent = `使用版: ${state.active.version} / ${labels[state.status] || state.status} / 最終確認: ${checked}`;
       document.getElementById("ytdlp-error").textContent = state.error || "";
@@ -110,7 +110,8 @@ export function initDownloadPreferenceSettings() {
   if (!form) return;
   const status = document.getElementById("download-preferences-status");
   const retry = document.getElementById("download-preferences-retry");
-  const fields = ["default_audio_format", "default_audio_quality", "account_playlist_method", "flac_fallback", "flac_fallback_quality"];
+  const pacing = ["youtube_download_interval_seconds", "youtube_cooldown_minutes"];
+  const fields = [...pacing, "default_audio_format", "default_audio_quality", "account_playlist_method", "flac_fallback", "flac_fallback_quality"];
   const field = name => form.elements.namedItem(name);
   const submit = form.querySelector('[type="submit"]');
   const format = field("default_audio_format");
@@ -177,13 +178,15 @@ export function initDownloadPreferenceSettings() {
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (submit.disabled) return;
+    if (!form.reportValidity()) return;
     const values = Object.fromEntries(fields.map(name => [name, field(name).value]));
+    for (const key of pacing) values[key] = Number(values[key]);
     busy(true);
     status.classList.remove("error-msg");
     status.textContent = "保存中…";
     try {
       fill(await saveDownloadPreferences(values));
-      status.textContent = "保存しました。次に追加する同期・ダウンロードから適用します。";
+      status.textContent = "保存しました。取得ペースは次の取得から、音質の既定値は新しく追加する曲から適用します。";
     } catch (error) {
       status.textContent = "保存に失敗しました: " + error.message;
       status.classList.add("error-msg");

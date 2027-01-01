@@ -91,7 +91,12 @@ def stack(tmp_path_factory):
     if not os.environ.get('SYNC_APP_TEST_IMAGE'):pytest.fail('Set SYNC_APP_TEST_IMAGE to a freshly built application image')
     stack=Stack(tmp_path_factory.mktemp('sync-stack'))
     try:
-        stack.start();yield stack
+        stack.start()
+        defaults = stack.request("GET", "/settings")
+        assert defaults["youtube_download_interval_seconds"] == 10
+        assert defaults["youtube_cooldown_minutes"] == 15
+        stack.request("PATCH", "/settings", {"youtube_download_interval_seconds": 1})
+        yield stack
     finally:stack.clean()
 
 
@@ -275,3 +280,116 @@ def test_replace_saved_music_and_fallback_in_real_worker(stack):
         request("PATCH", "/settings", {key: saved[key] for key in (
             "default_audio_quality", "default_audio_format", "flac_fallback", "flac_fallback_quality",
         )})
+
+
+def test_youtube_rate_serializes_library_redownload_and_playlist(stack):
+    request = stack.request
+    song, playlist_song = "rate-tone01", "rate-tone02"
+    request("POST", "/urls", {"url": "https://youtu.be/" + song, "sync_enabled": False,
+                              "audio_format": "mp3", "audio_quality": "128"})
+    track = wait(lambda: next((t for t in request("GET", "/tracks") if t["youtube_id"] == song), None))
+    gate = stack.hold(song)
+    try:
+        plan = request("POST", "/workspace/redownload/preview", {
+            "track_ids": [track["id"]], "audio_format": "mp3", "audio_quality": "256",
+        })
+        request("POST", "/workspace/redownload/apply", {"token": plan["token"]})
+        wait(lambda: stack.starts(song) == 2)
+        stack.remote("PLrate", [playlist_song, "rate-tone03"])
+        sync = stack.add("PLrate")
+        wait(lambda: len(stack.tracks(sync)) == 2)
+        # The interval expires before the download finishes. The other worker
+        # must still wait for the renewable lease (test TTL is six seconds).
+        time.sleep(6.5)
+        assert all(t["status"] == "pending" for t in stack.tracks(sync))
+        assert stack.starts(playlist_song) == stack.starts("rate-tone03") == 0
+    finally:
+        gate.unlink(missing_ok=True)
+    wait(lambda: all(t["status"] == "complete" for t in stack.tracks(sync)))
+    assert request("GET", "/tracks/" + str(track["id"]))["file_bitrate_kbps"] == 256
+    events = [json.loads(line) for line in (stack.root / "fixtures" / "timings.jsonl").read_text().splitlines()]
+    starts = [e["time"] for e in events if e["id"] in {song, playlist_song, "rate-tone03"}]
+    assert len(starts) == 4
+    assert all(b - a >= 0.9 for a, b in zip(starts, starts[1:]))
+
+
+def test_youtube_rate_refusal_blocks_manual_requests_and_resumes_automatically(stack):
+    request = stack.request
+    song, second = "limit-tone1", "limit-tone2"
+    blocked = stack.root / "fixtures" / ("refuse-" + song)
+    request("PATCH", "/settings", {"youtube_cooldown_minutes": 1})
+    blocked.touch()
+    try:
+        request("POST", "/urls", {"url": "https://youtu.be/" + song, "sync_enabled": False})
+        wait(lambda: request("GET", "/youtube/rate")["status_code"] == 403)
+        blocked.unlink()
+        assert 50 <= request("GET", "/youtube/rate")["remaining_seconds"] <= 60
+        stack.remote("PLblocked", [second])
+        with pytest.raises(urllib.error.HTTPError) as error:
+            stack.add("PLblocked")
+        assert error.value.code == 429 and int(error.value.headers["Retry-After"]) > 0
+        request("POST", "/urls", {"url": "https://youtu.be/" + second, "sync_enabled": False})
+        wait(lambda: any(j["youtube_id"] == song and j["status"] == "pending"
+                         for j in request("GET", "/queue")))
+        assert stack.starts(song) == 1 and stack.starts(second) == 0
+        wait(lambda: {song, second}.issubset(t["youtube_id"] for t in request("GET", "/tracks")), timeout=85)
+        assert request("GET", "/youtube/rate") == {"status_code": None, "remaining_seconds": 0}
+        assert stack.starts(song) == 2 and stack.starts(second) == 1
+    finally:
+        blocked.unlink(missing_ok=True)
+        stack.docker("exec", stack.name + "-redis", "redis-cli", "del", "lmp:youtube:pause", "lmp:youtube:strikes")
+        request("PATCH", "/settings", {"youtube_cooldown_minutes": 15})
+
+
+def test_youtube_rate_exponential_pause_and_retry_after_across_processes(stack):
+    """Run the real Lua scripts, then read their results from the API process."""
+    cmd = """
+import json
+from app.services import youtube_rate as rate
+from app.database import SessionLocal
+with SessionLocal() as db:
+    delays = [rate.record_refusal(db, 403).seconds for _ in range(5)]
+    longer = rate.record_refusal(db, 429, 10800).seconds
+    preserved = rate.record_refusal(db, 403).seconds
+    print(json.dumps([delays, longer, preserved]))
+"""
+    try:
+        result = stack.docker("exec", stack.name + "-worker", "python", "-c", cmd)
+        assert json.loads(result.splitlines()[-1]) == [[900, 1800, 3600, 7200, 7200], 10800, 10800]
+        blocked = stack.request("GET", "/youtube/rate")
+        assert blocked["status_code"] == 429 and 10790 <= blocked["remaining_seconds"] <= 10800
+        with pytest.raises(urllib.error.HTTPError) as response:
+            stack.add("PLnotreachable")
+        assert response.value.code == 429
+        assert int(response.value.headers["Retry-After"]) > 10780
+    finally:
+        stack.docker("exec", stack.name + "-redis", "redis-cli", "del", "lmp:youtube:pause", "lmp:youtube:strikes")
+
+
+def test_youtube_rate_large_batch_keeps_unstarted_songs_in_broker(stack):
+    request = stack.request
+    songs = [f"bulk-rate-{i}" for i in range(100)]
+    stack.remote("PLrateBulk", songs)
+    # Either worker can win the race for the first slot.
+    first = stack.hold("all")
+    sync = stack.add("PLrateBulk")
+    try:
+        wait(lambda: any(t["status"] == "downloading" for t in stack.tracks(sync)))
+        wait(lambda: len(stack.tracks(sync)) == len(songs))
+        request("PATCH", "/settings", {"youtube_download_interval_seconds": 25})
+        first.unlink()
+        wait(lambda: any(t["status"] == "complete" for t in stack.tracks(sync)))
+        # Once the four ETA slots are occupied the rest of the batch stays in
+        # the broker instead of being republished once per song on each gap.
+        def queued():
+            script = "local n = 0 for _, q in ipairs(redis.call('keys','downloads*')) do n = n + redis.call('llen', q) end return n"
+            return int(stack.docker("exec", stack.name + "-redis", "redis-cli", "eval", script, "0"))
+        wait(lambda: int(stack.docker("exec", stack.name + "-redis", "redis-cli", "hlen", "unacked")) >= 4)
+        assert queued() >= 90
+        tracks = stack.tracks(sync)
+        assert sum(t["status"] == "pending" for t in tracks) == 99
+        assert all(t["status"] != "failed" for t in tracks)
+    finally:
+        first.unlink(missing_ok=True)
+        request("PATCH", f'/youtube/syncs/{sync["id"]}', {"enabled":False})
+        request("PATCH", "/settings", {"youtube_download_interval_seconds": 1})

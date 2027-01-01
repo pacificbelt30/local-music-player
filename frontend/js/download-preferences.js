@@ -6,6 +6,8 @@ const DEFAULTS = {
   flac_fallback: "none",
   flac_fallback_quality: "320",
   account_playlist_method: "url",
+  youtube_download_interval_seconds: 10,
+  youtube_cooldown_minutes: 15,
 };
 const states = new WeakMap();
 function state() {

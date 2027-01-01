@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import AsyncGenerator
 
 import redis as redis_lib
+from kombu.transport.redis import Channel as RedisChannel
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy import case
@@ -15,6 +16,7 @@ from app.config import settings
 from app.database import get_db
 from app.models import DownloadJob
 from app.schemas import DownloadJobResponse
+from app.services import youtube_rate
 from app.services.download_queue import dispatch, reserve
 
 router = APIRouter(prefix="/queue", tags=["queue"])
@@ -25,44 +27,74 @@ _HARD_PENDING_TIMEOUT = timedelta(hours=2)
 _TERMINAL_TASK_STATES = {"FAILURE", "REVOKED"}
 _ACTIVE_STATUSES = ("pending", "downloading")
 _QUEUE_LIMIT = 200
+# Kombu stores nonzero Redis priorities in separate lists.
+_DOWNLOAD_QUEUES = tuple(
+    f"downloads{RedisChannel.sep}{priority}" if priority else "downloads"
+    for priority in RedisChannel.priority_steps
+)
 _RECOVERY_INTERVAL = 30
 logger = logging.getLogger(__name__)
 
 
+def _worker_tasks(app) -> set[str] | None:
+    """Return None when there isn't enough evidence to declare a job lost."""
+    if _redis.exists(*_DOWNLOAD_QUEUES) or youtube_rate.paused():
+        return None
+    inspect = app.control.inspect(timeout=1)
+    active = inspect.active()
+    reserved = inspect.reserved()
+    scheduled = inspect.scheduled()
+    if not active or not reserved or not scheduled or not (active.keys() == reserved.keys() == scheduled.keys()):
+        return None
+    return {
+        task.get("request", task).get("id")
+        for reply in (active, reserved, scheduled)
+        for tasks in reply.values()
+        for task in tasks
+    }
+
+
 def _mark_stuck_jobs_failed(db: Session) -> None:
+    from app.tasks.celery_app import celery_app
+
     _mark_stuck_downloads_failed(db)
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
-    cutoff = now - _STUCK_PENDING_TIMEOUT
-    pending_jobs = db.query(DownloadJob).filter(DownloadJob.status == "pending").all()
-
-    changed = False
+    now = datetime.now(timezone.utc)
+    # A long paced batch can have thousands of old pending songs. Bound each
+    # recovery pass and never consider the age of a queued song proof of failure.
+    pending_jobs = db.query(DownloadJob).filter(
+        DownloadJob.status == "pending",
+        DownloadJob.celery_task_id.isnot(None),
+        DownloadJob.created_at <= now - _STUCK_PENDING_TIMEOUT,
+    ).order_by(DownloadJob.created_at).limit(_QUEUE_LIMIT).all()
+    inspected = False
+    tasks = None
+    failures = []
     for job in pending_jobs:
-        if not job.celery_task_id:
-            continue
+        try:
+            created = job.created_at.replace(tzinfo=timezone.utc)
+            old = created <= now - _HARD_PENDING_TIMEOUT
+            if old and not inspected:
+                tasks = _worker_tasks(celery_app)
+                inspected = True
+            if old and (tasks is None or job.celery_task_id in tasks):
+                continue
+            state = celery_app.AsyncResult(job.celery_task_id).state
+            if state in _TERMINAL_TASK_STATES:
+                reason = "Task left pending after Celery task ended before download started."
+            elif old and state == "PENDING" and _redis.get(f"job:{job.id}:progress") is None:
+                reason = "Task stayed pending too long without progress updates."
+            else:
+                continue
+            failures.append((job.id, job.celery_task_id, reason))
+        except Exception:
+            # A broker outage is not evidence that a task was lost.
+            break
 
-        created = job.created_at.replace(tzinfo=None) if job.created_at else None
-        if created and created > cutoff:
-            continue
-
-        from app.tasks.celery_app import celery_app
-
-        state = celery_app.AsyncResult(job.celery_task_id).state
-        if state in _TERMINAL_TASK_STATES:
-            job.status = "failed"
-            job.error_message = "Task left pending after Celery task ended before download started."
-            job.finished_at = now
-            changed = True
-            continue
-
-        hard_cutoff = now - _HARD_PENDING_TIMEOUT
-        has_progress = _redis.get(f"job:{job.id}:progress") is not None
-        if created and created <= hard_cutoff and not has_progress:
-            job.status = "failed"
-            job.error_message = "Task stayed pending too long without progress updates."
-            job.finished_at = now
-            changed = True
-
-    if changed:
+    for job_id, task_id, reason in failures:
+        db.query(DownloadJob).filter_by(
+            id=job_id, celery_task_id=task_id, status="pending",
+        ).update({"status": "failed", "error_message": reason, "finished_at": now})
+    if failures:
         db.commit()
 
 
@@ -118,7 +150,7 @@ def list_queue(status: str | None = None, db: Session = Depends(get_db)):
         statuses = [s.strip() for s in status.split(",")]
         q = q.filter(DownloadJob.status.in_(statuses))
     return q.order_by(
-        case((DownloadJob.status.in_(_ACTIVE_STATUSES), 0), else_=1),
+        case((DownloadJob.status == "downloading", 0), (DownloadJob.status == "pending", 1), else_=2),
         DownloadJob.created_at.desc(), DownloadJob.id.desc(),
     ).limit(_QUEUE_LIMIT).all()
 
@@ -137,7 +169,10 @@ def _queue_snapshot(recover: bool = False) -> list[dict]:
                 logger.warning("Queue recovery check unavailable", exc_info=True)
         active_jobs = db.query(DownloadJob).filter(
             DownloadJob.status.in_(_ACTIVE_STATUSES)
-        ).order_by(DownloadJob.created_at.desc(), DownloadJob.id.desc()).limit(_QUEUE_LIMIT).all()
+        ).order_by(
+            case((DownloadJob.status == "downloading", 0), else_=1),
+            DownloadJob.created_at.desc(), DownloadJob.id.desc(),
+        ).limit(_QUEUE_LIMIT).all()
         progress = _redis.mget([f"job:{job.id}:progress" for job in active_jobs]) if active_jobs else []
         return [{
             "job_id": job.id,

@@ -77,6 +77,8 @@ Docker 環境では通常 `/downloads`・`/data`・`/playlists` にマウント�
 | `ffmpeg_memory_limit_mb` | `0` | ffmpeg 子プロセスの仮想メモリ上限（MB）。`0` で無制限 |
 | `url_sync_interval_minutes` | `60` | URL ソース自動同期間隔（分）、`0` で無効 |
 | `youtube_sync_interval_minutes` | `60` | YouTube プレイリスト自動同期間隔（分）、`0` で無効 |
+| `youtube_download_interval_seconds` | `10` | YouTubeのダウンロード開始間隔（1〜300秒） |
+| `youtube_cooldown_minutes` | `15` | YouTubeによる取得制限時の最初の待ち時間（1〜120分） |
 
 ## 初期設定ガイド
 

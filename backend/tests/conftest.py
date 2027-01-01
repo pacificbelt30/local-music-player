@@ -80,6 +80,18 @@ def isolated_task_leases():
         yield
 
 
+@pytest.fixture(autouse=True)
+def isolated_youtube_rate():
+    # Replace Redis I/O only. Admission, refusal detection and retry logic run.
+    from unittest.mock import MagicMock
+    client = MagicMock()
+    client.eval.return_value = 0
+    client.pttl.return_value = -2
+    client.pipeline.return_value.__enter__.return_value.get.return_value.pttl.return_value.execute.return_value = (None, -2)
+    with patch("app.services.youtube_rate._client", client):
+        yield client
+
+
 @pytest.fixture
 def staged_download():
     """Return a worker adapter that creates its declared output inside staging."""

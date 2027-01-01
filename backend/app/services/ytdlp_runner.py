@@ -36,7 +36,17 @@ def main():
                 raise ValueError("Unknown yt-dlp operation")
         emit("result", data=result)
     except Exception as exc:
-        emit("error", error_type=type(exc).__name__, message=str(exc))
+        from app.services import youtube_rate
+
+        details = {}
+        if isinstance(exc, (youtube_rate.WaitForYouTube, youtube_rate.YouTubeRefused)):
+            # A probe was already paced in this process. Do not count it twice.
+            details["deferred_seconds"] = exc.seconds
+        else:
+            limited = youtube_rate.refusal(exc)
+            if limited:
+                details["youtube_status"], details["youtube_retry_after"] = limited
+        emit("error", error_type=type(exc).__name__, message=str(exc), **details)
         return 1
     return 0
 

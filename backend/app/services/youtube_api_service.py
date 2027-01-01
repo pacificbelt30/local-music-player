@@ -1,12 +1,13 @@
 """YouTube Data API v3 + OAuth2 helpers (uses httpx, no google-auth dependency)."""
 from datetime import datetime, timezone, timedelta
 import re
-from urllib.parse import urlencode, urljoin
+from urllib.parse import urlencode
 from typing import Any
 
 import httpx
 
 from app.config import settings
+from app.services import youtube_rate
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -147,7 +148,16 @@ def get_fresh_access_token(db, force=False) -> str | None:
     return record.access_token
 
 
-def get_my_playlists(access_token: str) -> list[dict[str, Any]]:
+def _request(method, url, **kwargs):
+    # Pace every page, including videos.list batches. OAuth has its own
+    # endpoints and must remain usable while media downloads are paused.
+    with youtube_rate.access():
+        response = method(url, **kwargs)
+        response.raise_for_status()
+        return response
+
+
+def get_my_playlists(access_token: str, *, include_durations=True) -> list[dict[str, Any]]:
     """Fetch all playlists belonging to the authenticated user (handles pagination)."""
     playlists = []
     page_token = None
@@ -161,12 +171,12 @@ def get_my_playlists(access_token: str) -> list[dict[str, Any]]:
         if page_token:
             params["pageToken"] = page_token
 
-        resp = httpx.get(
+        resp = _request(
+            httpx.get,
             f"{YOUTUBE_API_BASE}/playlists",
             params=params,
             headers={"Authorization": f"Bearer {access_token}"},
         )
-        resp.raise_for_status()
         data = resp.json()
 
         for item in data.get("items", []):
@@ -176,7 +186,9 @@ def get_my_playlists(access_token: str) -> list[dict[str, Any]]:
                 thumbnails.get("medium", {}).get("url")
                 or thumbnails.get("default", {}).get("url")
             )
-            total_duration_secs = _get_playlist_total_duration(item["id"], access_token)
+            total_duration_secs = (
+                get_playlist_total_duration(item["id"], access_token) if include_durations else None
+            )
             playlists.append({
                 "playlist_id": item["id"],
                 "title": snippet.get("title", "Untitled"),
@@ -193,7 +205,7 @@ def get_my_playlists(access_token: str) -> list[dict[str, Any]]:
     return playlists
 
 
-def _get_playlist_total_duration(playlist_id: str, access_token: str) -> int | None:
+def get_playlist_total_duration(playlist_id: str, access_token: str) -> int | None:
     items = get_playlist_items(playlist_id, access_token)
     video_ids = [i["youtube_id"] for i in items if i.get("youtube_id")]
     if not video_ids:
@@ -203,12 +215,12 @@ def _get_playlist_total_duration(playlist_id: str, access_token: str) -> int | N
     known = 0
     for idx in range(0, len(video_ids), 50):
         chunk = video_ids[idx:idx + 50]
-        resp = httpx.get(
+        resp = _request(
+            httpx.get,
             f"{YOUTUBE_API_BASE}/videos",
             params={"part": "contentDetails", "id": ",".join(chunk), "maxResults": 50},
             headers={"Authorization": f"Bearer {access_token}"},
         )
-        resp.raise_for_status()
         data = resp.json()
         for video in data.get("items", []):
             duration = video.get("contentDetails", {}).get("duration")
@@ -248,12 +260,12 @@ def get_playlist_items(playlist_id: str, access_token: str) -> list[dict[str, An
         if page_token:
             params["pageToken"] = page_token
 
-        resp = httpx.get(
+        resp = _request(
+            httpx.get,
             f"{YOUTUBE_API_BASE}/playlistItems",
             params=params,
             headers={"Authorization": f"Bearer {access_token}"},
         )
-        resp.raise_for_status()
         data = resp.json()
 
         for item in data.get("items", []):
@@ -294,19 +306,20 @@ def update_playlist_privacy(
     the existing snippet in the update body to avoid 400 errors from partial
     status-only updates.
     """
-    get_resp = httpx.get(
+    get_resp = _request(
+        httpx.get,
         f"{YOUTUBE_API_BASE}/playlists",
         params={"part": "snippet,status", "id": playlist_id, "maxResults": 1},
         headers={"Authorization": f"Bearer {access_token}"},
     )
-    get_resp.raise_for_status()
     items = get_resp.json().get("items", [])
     if not items:
         raise ValueError("YouTube playlist not found")
 
     item = items[0]
     snippet = item.get("snippet") or {}
-    resp = httpx.put(
+    resp = _request(
+        httpx.put,
         f"{YOUTUBE_API_BASE}/playlists",
         params={"part": "snippet,status"},
         headers={
@@ -322,5 +335,4 @@ def update_playlist_privacy(
             "status": {"privacyStatus": privacy_status},
         },
     )
-    resp.raise_for_status()
     return resp.json()

@@ -27,13 +27,17 @@ def resolve(url):
 
 def download(*, youtube_id, base_path, audio_format="mp3", audio_quality="192", progress_hook=None,
              flac_fallback="none", flac_fallback_quality="320", **kwargs):
+    with (root / 'timings.jsonl').open('a') as log:
+        log.write(json.dumps({'id': youtube_id, 'time': time.monotonic()}) + '\n')
     with (root/'events.jsonl').open('a') as file:
         file.write(json.dumps({'id':youtube_id,'event':'start'})+'\n')
     deadline = time.monotonic()+90
-    while (root/f'hold-{youtube_id}').exists():
+    while (root/f'hold-{youtube_id}').exists() or (root / 'hold-all').exists():
         if time.monotonic()>deadline: raise TimeoutError('fixture gate not released')
         if progress_hook: progress_hook({'status':'downloading','total_bytes':100,'downloaded_bytes':10})
         time.sleep(.1)
+    if (root / f"refuse-{youtube_id}").exists():
+        raise RuntimeError("ERROR: unable to download video data: HTTP Error 403: Forbidden")
     source = Path(base_path) / "source.wav"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
                     "sine=frequency=440:duration=0.6", "-y", str(source)], check=True)

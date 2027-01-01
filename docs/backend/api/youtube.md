@@ -133,7 +133,7 @@ OAuth2 コールバック。認可コードをアクセストークンと交換�
 
 #### GET `/api/v1/youtube/playlists`
 
-認証済みアカウントのプレイリスト一覧を返します。
+認証済みアカウントのプレイリスト一覧を返します。従来の呼び出しとの互換性のため、`include_durations` の既定値は `true` です。画面は `?include_durations=false` を使い、各プレイリストの曲一覧と動画情報の取得を省きます。この場合 `total_duration_secs` は `null` です。
 
 **レスポンス** `200 OK`
 
@@ -158,6 +158,16 @@ OAuth2 コールバック。認可コードをアクセストークンと交換�
 |--------|------|
 | `401` | YouTube 認証が完了していない |
 | `502` | YouTube API エラー |
+
+#### GET `/api/v1/youtube/playlists/{playlist_id}/duration`
+
+選択したプレイリストの総再生時間を `{"total_duration_secs": 8400}` の形式で返します。曲がない場合や長さが取得できない場合は `null` です。認証が必要です。
+
+#### GET `/api/v1/youtube/rate`
+
+Redisで共有している一時停止の状態を返します。YouTubeには接続しません。通常時は `{"status_code": null, "remaining_seconds": 0}` 、停止中は例えば `{"status_code": 403, "remaining_seconds": 860}` を返します。Redisに接続できないときは `503` です。
+
+一覧・総再生時間の取得やURLからの同期追加など、その場でYouTubeへの接続が必要なリクエストが制限を受けると、`429` と `Retry-After` ヘッダーで再試行までの秒数を返します。公開範囲変更の権限が足りない場合は `403` を返します。
 
 #### PATCH `/api/v1/youtube/playlists/{playlist_id}/privacy` — 公開状態の変更
 

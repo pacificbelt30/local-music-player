@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 import shutil
@@ -10,7 +11,8 @@ import yt_dlp
 from app.config import settings
 from app.database import SessionLocal
 from app.models import DownloadJob, Track, UrlSource, PlaylistTrack
-from app.services import ytdlp_service
+from app.services import ytdlp_service, youtube_rate
+from app.tasks.youtube_wait import defer, retry_refused
 from app.services.notification import notify
 from app.tasks.celery_app import celery_app
 from app.services.audio_files import existing_directory, publish_audio
@@ -35,7 +37,7 @@ def _download_base_path(source: UrlSource | None) -> Path:
     return settings.downloads_path / safe_name
 
 
-@celery_app.task(name="app.tasks.download.resolve_url", bind=True, max_retries=2)
+@celery_app.task(name="app.tasks.download.resolve_url", bind=True, max_retries=2, acks_late=True)
 @exclusive_task(lambda: _redis, "url-source")
 def resolve_url(self, url_source_id: int) -> None:
     db = SessionLocal()
@@ -44,7 +46,8 @@ def resolve_url(self, url_source_id: int) -> None:
         if not source:
             return
 
-        entries = ytdlp_service.resolve_url(source.url)
+        with youtube_rate.access(db):
+            entries = ytdlp_service.resolve_url(source.url)
 
         # Update url_type and title from first resolved entry
         if entries:
@@ -85,6 +88,12 @@ def resolve_url(self, url_source_id: int) -> None:
         db.commit()
         dispatch(db, tasks)
 
+    except youtube_rate.WaitForYouTube as exc:
+        db.rollback()
+        defer(self, exc)
+    except youtube_rate.YouTubeRefused as exc:
+        db.rollback()
+        raise self.retry(exc=exc, countdown=min(exc.seconds, 900))
     except sqlalchemy.exc.SQLAlchemyError as exc:
         db.rollback()
         notify(
@@ -110,7 +119,10 @@ def _retry_current_download(self, job_id):
                 raise self.retry(countdown=2)
 
 
-@celery_app.task(name="app.tasks.download.download_track", bind=True, max_retries=3)
+@celery_app.task(
+    name="app.tasks.download.download_track", bind=True, max_retries=3,
+    acks_late=True,
+)
 @exclusive_task(lambda: _redis, "download-job", on_busy=_retry_current_download)
 def download_track(self, job_id: int) -> None:
     db = SessionLocal()
@@ -141,35 +153,36 @@ def download_track(self, job_id: int) -> None:
         base.mkdir(parents=True, exist_ok=True)
         youtube_id = job.youtube_id
         previous_id = track.id if track else None
-        claimed = db.query(DownloadJob).filter(
-            DownloadJob.id == job_id, DownloadJob.youtube_id == youtube_id,
-            DownloadJob.celery_task_id == job.celery_task_id,
-            DownloadJob.status.in_(("pending", "downloading", "failed")),
-        ).update({
-            "status": "downloading", "celery_task_id": attempt_id,
-            "started_at": datetime.now(timezone.utc),
-        }, synchronize_session=False)
-        if not claimed:
-            db.rollback()
-            return
-        db.commit()
+        with ExitStack() as cleanup:
+            with youtube_rate.access(db, download=True, wait_seconds=12):
+                claimed = db.query(DownloadJob).filter(
+                    DownloadJob.id == job_id, DownloadJob.youtube_id == youtube_id,
+                    DownloadJob.celery_task_id == job.celery_task_id,
+                    DownloadJob.status.in_(("pending", "downloading", "failed")),
+                ).update({
+                    "status": "downloading", "celery_task_id": attempt_id,
+                    "started_at": datetime.now(timezone.utc),
+                }, synchronize_session=False)
+                if not claimed:
+                    db.rollback()
+                    return
+                db.commit()
 
-        def progress_hook(d: dict) -> None:
-            if d.get("status") == "downloading":
-                total = d.get("total_bytes") or d.get("total_bytes_estimate") or 1
-                downloaded = d.get("downloaded_bytes", 0)
-                pct = round(downloaded / total * 100, 1)
-                _redis.setex(f"job:{job_id}:progress", 300, pct)
+                def progress_hook(d: dict) -> None:
+                    if d.get("status") == "downloading":
+                        total = d.get("total_bytes") or d.get("total_bytes_estimate") or 1
+                        downloaded = d.get("downloaded_bytes", 0)
+                        pct = round(downloaded / total * 100, 1)
+                        _redis.setex(f"job:{job_id}:progress", 300, pct)
 
-        for orphan in base.glob(f".lmp-job-{job_id}-*"):
-            if orphan.is_dir() and not orphan.is_symlink():
-                shutil.rmtree(orphan)
-        with TemporaryDirectory(prefix=f".lmp-job-{job_id}-", dir=base) as directory:
-            staging = Path(directory)
-            metadata = ytdlp_service.download_track(
-                youtube_id=youtube_id, **media, **processing_options(db),
-                progress_hook=progress_hook, base_path=staging,
-            )
+                for orphan in base.glob(f".lmp-job-{job_id}-*"):
+                    if orphan.is_dir() and not orphan.is_symlink():
+                        shutil.rmtree(orphan)
+                staging = Path(cleanup.enter_context(TemporaryDirectory(prefix=f".lmp-job-{job_id}-", dir=base)))
+                metadata = ytdlp_service.download_track(
+                    youtube_id=youtube_id, **media, **processing_options(db),
+                    progress_hook=progress_hook, base_path=staging,
+                )
             check_lease()
             db.rollback()
             # Serialize publication with cancel/delete and discard obsolete attempts.
@@ -215,6 +228,9 @@ def download_track(self, job_id: int) -> None:
             "notify_on_download_complete", "ダウンロード完了",
             f"**{job.title or job.youtube_id}**", 0x57F287,
         )
+    except youtube_rate.WaitForYouTube as exc:
+        db.rollback()
+        defer(self, exc)
     except sqlalchemy.exc.SQLAlchemyError as exc:
         db.rollback()
         notify(
@@ -228,6 +244,9 @@ def download_track(self, job_id: int) -> None:
         db.rollback()
         job = db.get(DownloadJob, job_id)
         if not job or job.celery_task_id != attempt_id or job.status in ("complete", "skipped"):
+            return
+        if isinstance(exc, youtube_rate.YouTubeRefused) and self.request.retries < self.max_retries:
+            retry_refused(self, db, job, exc)
             return
         job.status = "failed"
         job.error_message = str(exc)[:500]

@@ -46,7 +46,7 @@ async function setup(t, options = {}) {
     let value;
     if (state.handlers.has(key)) value = await state.handlers.get(key)(body);
     else if (path.endsWith('/youtube/auth/status')) value = options.authStatus || {authenticated: true};
-    else if (path.endsWith('/youtube/playlists')) value = state.playlists;
+    else if (path.endsWith('/youtube/playlists?include_durations=false')) value = state.playlists;
     else if (path.endsWith('/youtube/syncs') && method === 'GET') value = state.syncs;
     else if (paged) value = [track()];
     else if (/\/syncs\/\d+$/.test(path) && method === 'PATCH') {
@@ -97,7 +97,7 @@ test('pause and resume update only the card, preserving tracks, errors, scroll a
   const {card, tracks, track: trackRow} = await expandDetails(state);
   const accountRow = state.doc.querySelector('.yt-pl-item');
   const toggle = card.querySelector('.yt-sync-toggle-btn');
-  const readCount = state.count('GET /api/v1/youtube/playlists');
+  const readCount = state.count('GET /api/v1/youtube/playlists?include_durations=false');
   tracks.scrollTop = 53;
   toggle.click();
   await until(() => toggle.textContent === '再開');
@@ -109,7 +109,7 @@ test('pause and resume update only the card, preserving tracks, errors, scroll a
   assert.equal(card.querySelector('.yt-sync-error-detail').style.display, '');
   assert.equal(card.querySelector('.yt-track-error-text').style.display, '');
   assert.equal(state.doc.querySelector('.yt-pl-item'), accountRow);
-  assert.equal(state.count('GET /api/v1/youtube/playlists'), readCount);
+  assert.equal(state.count('GET /api/v1/youtube/playlists?include_durations=false'), readCount);
   toggle.click();
   await until(() => toggle.textContent === '一時停止');
   assert.equal(state.count('PATCH /api/v1/youtube/syncs/1'), 2);
@@ -120,7 +120,7 @@ test('adding another format does not refetch or erase account playlists', async 
   const {card, tracks} = await expandDetails(state);
   const account = state.doc.querySelector('.yt-pl-item');
   const button = account.querySelector('.yt-add-sync-btn');
-  const readCount = state.count('GET /api/v1/youtube/playlists');
+  const readCount = state.count('GET /api/v1/youtube/playlists?include_durations=false');
   const pending = deferred();
   state.handlers.set('POST /api/v1/youtube/syncs', async () => {
     await pending.promise;
@@ -135,7 +135,7 @@ test('adding another format does not refetch or erase account playlists', async 
   assert.equal(button.textContent, '追加中…');
   pending.resolve();
   await until(() => state.doc.querySelectorAll('.yt-sync-card').length === 2 && !button.disabled);
-  assert.equal(state.count('GET /api/v1/youtube/playlists'), readCount);
+  assert.equal(state.count('GET /api/v1/youtube/playlists?include_durations=false'), readCount);
   assert.equal(state.doc.querySelector('.yt-pl-item'), account);
   assert.equal(state.doc.querySelector('[data-sync-id="1"]'), card);
   assert.equal(card.querySelector('.yt-sync-tracks'), tracks);
@@ -182,7 +182,7 @@ test('slow and failed account refresh retain rows, scroll position and focus', a
   list.scrollTop = 88;
   button.focus();
   const pending = deferred();
-  state.handlers.set('GET /api/v1/youtube/playlists', () => pending.promise);
+  state.handlers.set('GET /api/v1/youtube/playlists?include_durations=false', () => pending.promise);
   state.doc.getElementById('yt-refresh-account-btn').click();
   assert.equal(state.doc.querySelector('.yt-pl-item'), row);
   pending.reject(new Error('account offline'));
@@ -258,7 +258,7 @@ test('failed addition keeps account rows and restores the original button label'
   assert.equal(button.textContent, '+ 別形式で同期');
   assert.equal(state.doc.querySelector('.yt-pl-item'), row);
   assert.match(state.doc.getElementById('yt-account-status').textContent, /duplicate format/);
-  assert.equal(state.count('GET /api/v1/youtube/playlists'), 1);
+  assert.equal(state.count('GET /api/v1/youtube/playlists?include_durations=false'), 1);
 });
 
 test('successful privacy switch updates the cached badge without refetching playlists', async t => {
@@ -271,14 +271,14 @@ test('successful privacy switch updates the cached badge without refetching play
   await until(() => !button.disabled);
   assert.equal(button.dataset.privacy, 'unlisted');
   assert.match(row.querySelector('.yt-pl-meta-row').textContent, /限定公開/);
-  assert.equal(state.count('GET /api/v1/youtube/playlists'), 1);
+  assert.equal(state.count('GET /api/v1/youtube/playlists?include_durations=false'), 1);
 });
 
 test('two account refreshes cannot apply an older response last', async t => {
   const state = await setup(t);
   const older = deferred(), newer = deferred();
   let request = 0;
-  state.handlers.set('GET /api/v1/youtube/playlists', () => (++request === 1 ? older.promise : newer.promise));
+  state.handlers.set('GET /api/v1/youtube/playlists?include_durations=false', () => (++request === 1 ? older.promise : newer.promise));
   state.doc.getElementById('yt-refresh-account-btn').click();
   state.doc.getElementById('yt-refresh-account-btn').click();
   newer.resolve([{...playlist(), title: 'Newer title'}]);
@@ -292,7 +292,7 @@ test('malformed offline payload does not clear cached account or sync lists', as
   const state = await setup(t);
   const row = state.doc.querySelector('.yt-pl-item');
   const card = state.doc.querySelector('.yt-sync-card');
-  state.handlers.set('GET /api/v1/youtube/playlists', () => ({}));
+  state.handlers.set('GET /api/v1/youtube/playlists?include_durations=false', () => ({}));
   state.handlers.set('GET /api/v1/youtube/syncs', () => ({}));
   state.doc.getElementById('yt-refresh-account-btn').click();
   state.doc.getElementById('yt-refresh-syncs-btn').click();
@@ -331,7 +331,7 @@ test('URL-based addition keeps the existing sync and account cards visible', asy
   assert.equal(state.doc.querySelector('[data-sync-id="1"]'), card);
   assert.equal(card.querySelector('.yt-sync-tracks'), tracks);
   assert.equal(state.doc.querySelector('.yt-pl-item'), account);
-  assert.equal(state.count('GET /api/v1/youtube/playlists'), 1);
+  assert.equal(state.count('GET /api/v1/youtube/playlists?include_durations=false'), 1);
 });
 
 test('manual sync completion refresh keeps expanded tracks and disclosures', async t => {
@@ -348,7 +348,7 @@ test('manual sync completion refresh keeps expanded tracks and disclosures', asy
   assert.equal(card.querySelector('.yt-sync-tracks'), tracks);
   assert.equal(tracks.style.display, '');
   assert.equal(card.querySelector('.yt-sync-error-detail').style.display, '');
-  assert.equal(state.count('GET /api/v1/youtube/playlists'), 1);
+  assert.equal(state.count('GET /api/v1/youtube/playlists?include_durations=false'), 1);
 });
 
 test('track refresh failure retains previously loaded rows and their error details', async t => {
@@ -385,7 +385,7 @@ test('an older track response cannot overwrite the latest expanded list', async 
 test('an in-flight account response cannot reverse a successful privacy change', async t => {
   const state = await setup(t, {playlists: [{...playlist(), privacy_status: 'private'}]});
   const pending = deferred();
-  state.handlers.set('GET /api/v1/youtube/playlists', () => pending.promise);
+  state.handlers.set('GET /api/v1/youtube/playlists?include_durations=false', () => pending.promise);
   state.doc.getElementById('yt-refresh-account-btn').click();
   const button = state.doc.querySelector('.yt-add-sync-btn');
   button.click();
@@ -401,7 +401,7 @@ test('an in-flight account response cannot reverse a successful privacy change',
 test('disconnect invalidates pending account reads and clears account-specific cache', async t => {
   const state = await setup(t);
   const pending = deferred();
-  state.handlers.set('GET /api/v1/youtube/playlists', () => pending.promise);
+  state.handlers.set('GET /api/v1/youtube/playlists?include_durations=false', () => pending.promise);
   state.doc.getElementById('yt-refresh-account-btn').click();
   state.handlers.set('GET /api/v1/youtube/auth/status', () => ({authenticated: false}));
   state.doc.getElementById('yt-disconnect-btn').click();
@@ -473,7 +473,7 @@ test('OAuth check reports refresh refusal without rebuilding playlist or track v
   assert.match(state.doc.querySelector('#yt-oauth-status').textContent, /不明/);
   assert.equal(state.doc.querySelector('.yt-sync-card'), card);
   assert.equal(state.doc.querySelector('.yt-pl-item'), account);
-  assert.equal(state.count('GET /api/v1/youtube/playlists'), 1);
+  assert.equal(state.count('GET /api/v1/youtube/playlists?include_durations=false'), 1);
 });
 
 test('OAuth check network failure restores the check button', async t => {
@@ -708,7 +708,7 @@ test('background refresh preserves the drawer, track rows, expanded errors, focu
   assert.equal(tracks.scrollTop,85);
   assert.equal(card.querySelector('.sync-detail-panel').hidden,false);
   assert.match(card.querySelector('.yt-sync-progress').textContent,/2\/2/);
-  assert.equal(state.count('GET /api/v1/youtube/playlists'),1);
+  assert.equal(state.count('GET /api/v1/youtube/playlists?include_durations=false'),1);
 });
 
 test('background refresh updates download status in place and uses the latest playback URL',async t=>{
@@ -786,4 +786,63 @@ test('playlist drawer previews all saved songs or a single track while keeping c
   assert.equal(state.count("GET /api/v1/youtube/syncs"),before);
   assert.equal(state.count("PATCH /api/v1/youtube/syncs/1"),0);
   assert.equal(state.count("POST /api/v1/workspace/redownload/apply"),0);
+});
+
+test('only explicitly selected playlist durations are fetched and a pending click is deduplicated', async t => {
+  const items = [playlist('PL1'), playlist('PL2')].map(p => ({...p, total_duration_secs: null}));
+  const s = await setup(t, {playlists: items});
+  const url = 'GET /api/v1/youtube/playlists/PL2/duration';
+  const pending = deferred();
+  s.handlers.set(url, () => pending.promise);
+  assert.equal(s.count('GET /api/v1/youtube/playlists?include_durations=false'), 1);
+  assert.equal(s.count(url), 0);
+  const row = document.querySelector('[data-playlist-id="PL2"].yt-pl-item');
+  row.querySelector('.yt-duration-btn').click();
+  assert.equal(row.querySelector('.yt-duration-btn').disabled, true);
+  row.querySelector('.yt-duration-btn').click();
+  pending.resolve({total_duration_secs: 125});
+  await until(() => row.querySelector('.yt-pl-meta'));
+  assert.match(row.textContent, /2分/);
+  assert.equal(s.count(url), 1);
+  assert.equal(s.count('GET /api/v1/youtube/playlists/PL1/duration'), 0);
+});
+
+test('rate limited duration keeps the playlist available for adding and later requests', async t => {
+  const state = await setup(t, {playlists: [{...playlist(), total_duration_secs:null}]});
+  const row = document.querySelector('.yt-pl-item');
+  const url = 'GET /api/v1/youtube/playlists/PL1/duration';
+  state.handlers.set(url, () => new Response(JSON.stringify({detail:'しばらくお待ちください'}), {status:429}));
+  row.querySelector('.yt-duration-btn').click();
+  await until(() => row.querySelector('.error-msg'));
+  assert.match(row.textContent, /しばらく/);
+  assert.equal(row.querySelector('.yt-add-sync-btn').disabled, false);
+  state.handlers.set(url, () => ({total_duration_secs: 23}));
+  row.querySelector('.yt-duration-btn').click();
+  await until(() => row.querySelector('.yt-pl-meta'));
+  assert.match(row.textContent, /23秒/);
+  assert.equal(row.querySelector('.error-msg'), null);
+});
+
+for (const status of [403, 429]) test('privacy change stops retries on HTTP ' + status, async t => {
+  const s = await setup(t, {playlists:[{...playlist(), privacy_status:'private'}]});
+  s.handlers.set('POST /api/v1/youtube/syncs', () => new Response(JSON.stringify({detail:'利用制限中'}), {status}));
+  const button = document.querySelector('.yt-add-sync-btn');
+  button.click();
+  document.querySelector('input[name="yt-sync-method"][value="url-switch"]').checked = true;
+  document.getElementById('yt-sync-confirm-btn').click();
+  await until(() => !button.disabled);
+  assert.equal(s.count('POST /api/v1/youtube/syncs'), 1);
+  assert.match(document.getElementById('yt-account-status').textContent, /利用制限中/);
+});
+
+test('the playlist details and replacement dialog reflect an existing rate limit', async t => {
+  await setup(t);
+  const banner = document.querySelector('#playlists-panel > .youtube-rate-notice');
+  banner.textContent = 'HTTP 403';
+  banner.hidden = false;
+  document.querySelector('.yt-sync-detail-btn').click();
+  assert.match(document.querySelector('.sync-detail-panel .youtube-rate-notice').textContent, /403/);
+  document.querySelector('.redownload-playlist').click();
+  assert.match(document.querySelector('.redownload-dialog .youtube-rate-notice').textContent, /403/);
+  document.querySelector('.redownload-close').click();
 });

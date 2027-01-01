@@ -16,7 +16,15 @@ celery_app.conf.update(
     accept_content=["json"],
     timezone="UTC",
     enable_utc=True,
+    # Keep large batches in Redis instead of reserving them all in RAM while
+    # downloads are paced. Celery 5.6+ also limits delayed messages in memory.
+    worker_prefetch_multiplier=1,
+    worker_eta_task_limit=4,
+    # Redis consumes priority zero before three. Keep deferred attempts and
+    # short metadata requests ahead of the untouched tracks in a large batch.
     task_routes={
+        "app.tasks.download.download_track": {"queue": "downloads", "priority": 3},
+        "app.tasks.sync_playlist.download_playlist_sync_track": {"queue": "downloads", "priority": 3},
         "app.tasks.download.*": {"queue": "downloads"},
         "app.tasks.scheduler.*": {"queue": "scheduler"},
         "app.tasks.sync_playlist.*": {"queue": "downloads"},

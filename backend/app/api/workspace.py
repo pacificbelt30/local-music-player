@@ -3,6 +3,7 @@
 from datetime import datetime, timezone, timedelta
 import json
 import re
+import time
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -27,6 +28,7 @@ from app.services import (
     sync_dirs,
     sync_history,
     youtube_api_service,
+    youtube_rate,
     ytdlp_service,
 )
 from app.services.audio_files import saved_format
@@ -44,11 +46,12 @@ def require_sync(db, sync_id):
     return sync
 
 
-def lock(db, namespace, record_id):
+def lock(db, namespace, record_id, *, deadline=None):
     from app.tasks.sync_playlist import _redis
 
     value = _redis.lock(f"lmp:{namespace}:{record_id}", timeout=120, thread_local=False)
-    if not value.acquire(blocking=False):
+    remaining = max(0, deadline - time.monotonic()) if deadline else 0
+    if not value.acquire(blocking=bool(remaining), blocking_timeout=remaining):
         raise HTTPException(409, "処理中です。完了後に再試行してください")
     return value
 
@@ -193,8 +196,15 @@ def apply_profile(payload: TokenInput, db: Session = Depends(get_db)):
 
     locks = []
     try:
+        # A paced sync can momentarily own the lock before it starts fetching.
+        # Share a bounded wait across the entire batch and recheck the snapshot.
+        deadline = time.monotonic() + 2
         for sync_id in sorted(ids):
-            locks.append(lock(db, "playlist-sync", sync_id))
+            locks.append(lock(db, "playlist-sync", sync_id, deadline=deadline))
+        db.expire_all()
+        row, plan = get_plan(db, payload.token, "profile")
+        if plan.get("complete"):
+            return plan["result"]
         current = apply_state(db, profile_id, ids)
         if fingerprint(current) != plan["fingerprint"]:
             raise HTTPException(
@@ -323,7 +333,10 @@ def preview_intake(payload: IntakeInput, db: Session = Depends(get_db)):
                 raise HTTPException(
                     401, "設定画面からYouTubeに接続すると、アカウント内を検索できます"
                 )
-            account = youtube_api_service.get_my_playlists(access)
+            try:
+                account = youtube_api_service.get_my_playlists(access, include_durations=False)
+            except (youtube_rate.WaitForYouTube, youtube_rate.YouTubeRefused) as exc:
+                raise youtube_rate.http_error(exc) from exc
         return account
 
     if not urls:
@@ -373,12 +386,15 @@ def preview_intake(payload: IntakeInput, db: Session = Depends(get_db)):
                     pid = canonical.split(":", 1)[1]
                     item.update(kind="sync", source_type="url", playlist_id=pid)
                     try:
-                        info = ytdlp_service.get_playlist_info(url)
+                        with youtube_rate.access(db):
+                            info = ytdlp_service.get_playlist_info(url)
                         item.update(
                             title=info["playlist_title"] or pid,
                             playlist_id=info["playlist_id"],
                             count=len(info["entries"]),
                         )
+                    except (youtube_rate.WaitForYouTube, youtube_rate.YouTubeRefused):
+                        raise
                     except Exception:
                         match = next(
                             (p for p in owned() if p["playlist_id"] == pid), None
@@ -393,7 +409,8 @@ def preview_intake(payload: IntakeInput, db: Session = Depends(get_db)):
                             count=match.get("item_count"),
                         )
                 else:
-                    entries = ytdlp_service.resolve_url(url)
+                    with youtube_rate.access(db):
+                        entries = ytdlp_service.resolve_url(url)
                     if not entries:
                         raise ValueError("取得できる動画がありません")
                     item.update(
@@ -420,6 +437,8 @@ def preview_intake(payload: IntakeInput, db: Session = Depends(get_db)):
                 if exists:
                     item["state"] = "registered"
                     item["existing_id"] = exists.id
+            except (youtube_rate.WaitForYouTube, youtube_rate.YouTubeRefused) as exc:
+                item.update(state="unavailable", error=str(exc))
             except HTTPException as exc:
                 item.update(state="unavailable", error=str(exc.detail))
             except Exception as exc:
@@ -595,7 +614,7 @@ def commit_intake(payload: IntakeCommit, db: Session = Depends(get_db)):
                 )
                 result["dispatched"] = True
                 result.pop("error", None)
-            except Exception as exc:
+            except Exception:
                 db.rollback()
                 result = plan["results"].get(
                     key, {"state": "error", "title": item["title"]}

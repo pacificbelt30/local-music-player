@@ -939,7 +939,40 @@ export function initWorkspace() {
       delivering = false;
     }
   }
+  // This endpoint only reads the local Redis clock. Reuse the existing visible
+  // tab timer, and never let this optional status read delay the main list.
+  let readingRate = false;
+  let nextRateCheck = 0;
+  async function refreshRate(force = false) {
+    if (readingRate || document.hidden || (!force && Date.now() < nextRateCheck)) return;
+    readingRate = true;
+    nextRateCheck = Date.now() + 15000;
+    try {
+      const { status_code: code, remaining_seconds: remaining } = await api.youtubeRate();
+      const paused = remaining > 0;
+      let message = "";
+      if (paused) {
+        const resume = new Date(Date.now() + remaining * 1000);
+        const time = resume.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
+        const day = resume.toLocaleDateString() === new Date().toLocaleDateString()
+          ? "" : resume.toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" }) + " ";
+        message = "YouTubeの取得を一時停止中（HTTP " + code + "）。" +
+          day + time + "ごろから、待機中の曲を1曲ずつ自動で再開します。";
+        nextRateCheck = Math.min(nextRateCheck, resume.getTime());
+      }
+      for (const notice of document.querySelectorAll(".youtube-rate-notice")) {
+        if (notice.textContent !== message) notice.textContent = message;
+        notice.hidden = !paused;
+      }
+    } catch {
+      // The queue and sync panels remain usable during a local Redis outage.
+    } finally {
+      readingRate = false;
+    }
+  }
+  document.addEventListener("youtube-rate-changed", () => refreshRate(true));
   async function refresh() {
+    refreshRate();
     if (
       refreshing ||
       document.hidden ||

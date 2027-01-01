@@ -630,7 +630,7 @@ class TestYouTubeApiService:
             raise_for_status=lambda: None,
         )
         with patch("app.services.youtube_api_service.httpx.get", return_value=fake_resp):
-            with patch("app.services.youtube_api_service._get_playlist_total_duration", return_value=None):
+            with patch("app.services.youtube_api_service.get_playlist_total_duration", return_value=None):
                 result = get_my_playlists("tok")
         assert result[0]["privacy_status"] == "unlisted"
 
@@ -792,15 +792,13 @@ class TestSyncYoutubePlaylistTask:
             response=fake_response,
         )
 
-        retry_count = []
-
         def raising_get_token(db_session):
             raise auth_error
 
         with patch("app.database.SessionLocal", return_value=db):
             with patch("app.services.youtube_api_service.get_fresh_access_token", side_effect=raising_get_token):
-                # apply() runs the task eagerly; if retry is called it raises Retry which apply() suppresses
                 result = sync_youtube_playlist.apply(args=[sync.id])
+                assert result.successful()
 
         db.refresh(sync)
         # last_error should be set with a descriptive message

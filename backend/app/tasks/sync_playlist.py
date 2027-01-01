@@ -15,7 +15,8 @@ import sqlalchemy.exc
 from app.config import settings
 from app.database import SessionLocal
 from app.models import AppSetting, PlaylistSyncTrack, YoutubePlaylistSync
-from app.services import sync_dirs, youtube_api_service, ytdlp_service
+from app.services import sync_dirs, youtube_api_service, ytdlp_service, youtube_rate
+from app.tasks.youtube_wait import defer, retry_refused
 from app.services.notification import notify
 from app.tasks.celery_app import celery_app
 from app.services.audio_files import publish_audio
@@ -56,10 +57,21 @@ def _sync_dir_name(db, sync: YoutubePlaylistSync | None, audio_format: str) -> s
     return sync_dirs.playlist_sync_dir_name(playlist_name, format_suffix)
 
 
+def _retry_paused_manual_sync(self, playlist_sync_id, manual=False):
+    if not manual:
+        return
+    # An automatic sync that is waiting for a slot exits on pause. A manual
+    # request made at that instant must survive the handover.
+    with SessionLocal() as db:
+        enabled = db.query(YoutubePlaylistSync.enabled).filter_by(id=playlist_sync_id).scalar()
+    if enabled is False:
+        defer(self, youtube_rate.WaitForYouTube(3, paused=False))
+
+
 @celery_app.task(
-    name="app.tasks.sync_playlist.sync_youtube_playlist", bind=True, max_retries=2
+    name="app.tasks.sync_playlist.sync_youtube_playlist", bind=True, max_retries=2, acks_late=True
 )
-@exclusive_task(lambda: _redis, "playlist-sync")
+@exclusive_task(lambda: _redis, "playlist-sync", on_busy=_retry_paused_manual_sync)
 def sync_youtube_playlist(self, playlist_sync_id: int, manual: bool = False) -> None:
     """Sync a YouTube playlist: download new tracks, mark removed tracks."""
     db = SessionLocal()
@@ -70,7 +82,10 @@ def sync_youtube_playlist(self, playlist_sync_id: int, manual: bool = False) -> 
 
         source_identity = sync.playlist_id
         if sync.source_type == "url":
-            info = ytdlp_service.get_playlist_info(sync.source_url)
+            with youtube_rate.access(db):
+                if not manual and not db.query(YoutubePlaylistSync.enabled).filter_by(id=playlist_sync_id).scalar():
+                    return
+                info = ytdlp_service.get_playlist_info(sync.source_url)
             remote_items = info["entries"]
         else:
             access_token = youtube_api_service.get_fresh_access_token(db)
@@ -185,6 +200,9 @@ def sync_youtube_playlist(self, playlist_sync_id: int, manual: bool = False) -> 
                 db, db.get(PlaylistSyncTrack, track_id), manual=manual
             )
 
+    except youtube_rate.WaitForYouTube as exc:
+        db.rollback()
+        defer(self, exc)
     except httpx.HTTPStatusError as exc:
         db.rollback()
         # 400 from the token endpoint means the refresh token is invalid/revoked — permanent error, no retry
@@ -211,6 +229,8 @@ def sync_youtube_playlist(self, playlist_sync_id: int, manual: bool = False) -> 
             sync.last_error = str(exc)[:500]
             sync_history.failure(db, sync.id, "fetch_failed", error=sync.last_error)
             db.commit()
+        if exc.response.status_code in (401, 403):
+            return  # Missing permissions cannot be fixed with rapid retries.
         raise self.retry(exc=exc, countdown=60)
     except sqlalchemy.exc.SQLAlchemyError as exc:
         db.rollback()
@@ -223,6 +243,8 @@ def sync_youtube_playlist(self, playlist_sync_id: int, manual: bool = False) -> 
         raise self.retry(exc=exc, countdown=60)
     except Exception as exc:
         db.rollback()
+        if isinstance(exc, youtube_rate.YouTubeRefused) and self.request.retries < self.max_retries:
+            raise self.retry(exc=exc, countdown=min(exc.seconds, 900))
         sync = db.get(YoutubePlaylistSync, playlist_sync_id)
         if sync:
             sync.last_error = str(exc)[:500]
@@ -279,7 +301,7 @@ def enqueue_playlist_track(db, track: PlaylistSyncTrack, manual: bool = False) -
         raise
 
 
-def _retry_current_download(self, track_id):
+def _retry_current_download(self, track_id, manual=False):
     # A newer queued attempt may arrive during the prior attempt's short
     # handover. Retry only that current request; obsolete duplicates can end.
     if not self.request.id:
@@ -302,6 +324,7 @@ def _retry_current_download(self, track_id):
     name="app.tasks.sync_playlist.download_playlist_sync_track",
     bind=True,
     max_retries=3,
+    acks_late=True,
 )
 @exclusive_task(lambda: _redis, "playlist-track", on_busy=_retry_current_download)
 def download_playlist_sync_track(self, track_id: int, manual: bool = False) -> None:
@@ -343,47 +366,55 @@ def download_playlist_sync_track(self, track_id: int, manual: bool = False) -> N
         base_path = settings.downloads_path / safe_playlist_name
         base_path.mkdir(parents=True, exist_ok=True)
 
-        claimed = (
-            db.query(PlaylistSyncTrack)
-            .filter(
-                PlaylistSyncTrack.id == track_id,
-                PlaylistSyncTrack.celery_task_id == attempt_id,
-                PlaylistSyncTrack.excluded == False,
-                PlaylistSyncTrack.status.notin_(("complete", "removed", "skipped")),
+        with youtube_rate.access(db, download=True, wait_seconds=12):
+            # The user can pause a sync while this track is waiting for its turn.
+            if not manual and not db.query(YoutubePlaylistSync.enabled).filter_by(id=sync_id).scalar():
+                db.query(PlaylistSyncTrack).filter_by(
+                    id=track_id, celery_task_id=attempt_id, status="pending",
+                ).update({"celery_task_id": None}, synchronize_session=False)
+                db.commit()
+                return
+            claimed = (
+                db.query(PlaylistSyncTrack)
+                .filter(
+                    PlaylistSyncTrack.id == track_id,
+                    PlaylistSyncTrack.celery_task_id == attempt_id,
+                    PlaylistSyncTrack.excluded == False,
+                    PlaylistSyncTrack.status.notin_(("complete", "removed", "skipped")),
+                )
+                .update(
+                    {
+                        "status": "downloading",
+                        "started_at": datetime.now(timezone.utc),
+                        "celery_task_id": self.request.id or attempt_id,
+                    },
+                    synchronize_session=False,
+                )
             )
-            .update(
-                {
-                    "status": "downloading",
-                    "started_at": datetime.now(timezone.utc),
-                    "celery_task_id": self.request.id or attempt_id,
-                },
-                synchronize_session=False,
+            if not claimed:
+                db.rollback()
+                return
+            db.commit()
+
+            def progress_hook(d: dict) -> None:
+                if d.get("status") == "downloading":
+                    total = d.get("total_bytes") or d.get("total_bytes_estimate") or 1
+                    downloaded = d.get("downloaded_bytes", 0)
+                    pct = round(downloaded / total * 100, 1)
+                    _redis.setex(f"pstrack:{track_id}:progress", 300, pct)
+
+            attempt_id = track.celery_task_id
+            for orphan in base_path.glob(f".lmp-{track_id}-*"):
+                if orphan.is_dir() and not orphan.is_symlink():
+                    shutil.rmtree(orphan)
+            staging = TemporaryDirectory(prefix=f".lmp-{track_id}-", dir=base_path)
+            metadata = ytdlp_service.download_track(
+                youtube_id=track.youtube_id,
+                **media,
+                **processing_options(db),
+                progress_hook=progress_hook,
+                base_path=Path(staging.name),
             )
-        )
-        if not claimed:
-            db.rollback()
-            return
-        db.commit()
-
-        def progress_hook(d: dict) -> None:
-            if d.get("status") == "downloading":
-                total = d.get("total_bytes") or d.get("total_bytes_estimate") or 1
-                downloaded = d.get("downloaded_bytes", 0)
-                pct = round(downloaded / total * 100, 1)
-                _redis.setex(f"pstrack:{track_id}:progress", 300, pct)
-
-        attempt_id = track.celery_task_id
-        for orphan in base_path.glob(f".lmp-{track_id}-*"):
-            if orphan.is_dir() and not orphan.is_symlink():
-                shutil.rmtree(orphan)
-        staging = TemporaryDirectory(prefix=f".lmp-{track_id}-", dir=base_path)
-        metadata = ytdlp_service.download_track(
-            youtube_id=track.youtube_id,
-            **media,
-            **processing_options(db),
-            progress_hook=progress_hook,
-            base_path=Path(staging.name),
-        )
 
         check_lease()
         db.rollback()
@@ -467,6 +498,9 @@ def download_playlist_sync_track(self, track_id: int, manual: bool = False) -> N
             0x57F287,
         )
 
+    except youtube_rate.WaitForYouTube as exc:
+        db.rollback()
+        defer(self, exc)
     except sqlalchemy.exc.SQLAlchemyError as exc:
         db.rollback()
         notify(
@@ -481,6 +515,9 @@ def download_playlist_sync_track(self, track_id: int, manual: bool = False) -> N
         track = db.get(PlaylistSyncTrack, track_id)
         if (track is None or track.celery_task_id != attempt_id
                 or track.status in ("removed", "complete", "skipped")):
+            return
+        if isinstance(exc, youtube_rate.YouTubeRefused) and self.request.retries < self.max_retries:
+            retry_refused(self, db, track, exc)
             return
         track.status = "failed"
         track.error_message = str(exc)[:500]

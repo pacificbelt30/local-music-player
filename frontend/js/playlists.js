@@ -433,6 +433,24 @@ async function renderAccountPlaylists() {
   }
 }
 
+async function loadPlaylistDuration(item, pl) {
+  if (pl.durationLoading) return;
+  const id = String(pl.playlist_id);
+  pl.durationLoading = true;
+  updateAccountRow(item, pl);
+  try {
+    const result = await api.youtubePlaylistDuration(id);
+    pl.total_duration_secs = result.total_duration_secs;
+    pl.durationUnavailable = !formatPlaylistDuration(result.total_duration_secs);
+    pl.durationError = "";
+  } catch (error) {
+    pl.durationError = error.message;
+  } finally {
+    pl.durationLoading = false;
+    if (accountPlaylists.get(id) === pl) updateAccountRow(item, pl);
+  }
+}
+
 function updateAccountRow(item, pl) {
   const already = [...syncRecords.values()].some(sync => sync.playlist_id === pl.playlist_id);
   const duration = formatPlaylistDuration(pl.total_duration_secs);
@@ -448,6 +466,23 @@ function updateAccountRow(item, pl) {
     ${already ? '<span class="yt-pl-meta-badge">同期中</span>' : ""}
     ${duration ? `<span class="yt-pl-meta">総再生時間: ${escHtml(duration)}</span>` : ""}`;
   const button = item.querySelector(".yt-add-sync-btn");
+  if (!duration && pl.item_count > 0) {
+    const meta = item.querySelector(".yt-pl-meta-row");
+    const read = document.createElement("button");
+    read.type = "button";
+    read.className = "text-button yt-duration-btn";
+    read.disabled = Boolean(pl.durationLoading || pl.durationUnavailable);
+    read.textContent = pl.durationLoading ? "取得中…" : pl.durationUnavailable ? "再生時間不明" : "総再生時間を取得";
+    read.addEventListener("click", () => loadPlaylistDuration(item, pl));
+    meta.append(read);
+    if (pl.durationError) {
+      const error = document.createElement("span");
+      error.className = "error-msg";
+      error.setAttribute("role", "status");
+      error.textContent = pl.durationError;
+      meta.append(error);
+    }
+  }
   button.dataset.id = pl.playlist_id;
   button.dataset.name = pl.title;
   button.dataset.privacy = pl.privacy_status || "";
@@ -471,7 +506,7 @@ function updatePlaylistPrivacy(id, privacy) {
   accountListRequest++;
   document.getElementById("yt-account-playlists")?.removeAttribute("aria-busy");
   feedback("yt-account-status");
-  accountPlaylists.set(String(id), {...playlist, privacy_status: privacy});
+  playlist.privacy_status = privacy;
   updateAccountRow(accountRows.get(String(id)), accountPlaylists.get(String(id)));
 }
 
@@ -483,6 +518,7 @@ function formatPlaylistDuration(seconds) {
   if (seconds == null || Number.isNaN(Number(seconds)) || seconds <= 0) return null;
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
+  if (seconds < 60) return Math.floor(seconds) + "秒";
   if (h > 0) return `${h}時間${m}分`;
   return `${m}分`;
 }
@@ -494,7 +530,7 @@ async function createUrlSyncWithRetry(playlistId, audio_format, audio_quality, b
     try {
       return await api.youtubeCreateSync({ source_type: "url", source_url, audio_format, audio_quality });
     } catch (e) {
-      if (attempt >= delaysMs.length) throw e;
+      if ([403, 429].includes(e.status) || attempt >= delaysMs.length) throw e;
       btn.textContent = `限定公開への反映待ち…(${attempt + 1}/${delaysMs.length})`;
       await new Promise((r) => setTimeout(r, delaysMs[attempt]));
     }
@@ -850,6 +886,9 @@ function prepareSyncDetails(card, sync) {
       panel.closest(".yt-sync-card").classList.remove("details-open");
       panel.closest(".yt-sync-card").querySelector(".yt-sync-detail-btn").setAttribute("aria-expanded", "false");
     });
+    drawer.querySelector(".youtube-rate-notice")?.remove();
+    const notice = document.querySelector("#playlists-panel > .youtube-rate-notice");
+    if (notice) heading.after(notice.cloneNode(true));
     drawer.hidden = false;
     card.classList.add("details-open");
     open.setAttribute("aria-expanded", "true");

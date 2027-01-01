@@ -11,7 +11,11 @@ async function request(method, path, body, signal) {
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     const detail = Array.isArray(err.detail) ? err.detail.map(item => item.msg).join(" / ") : err.detail;
-    throw new Error(detail || res.statusText);
+    const error = new Error(detail || res.statusText);
+    error.status = res.status;
+    if (res.status === 429 && typeof document !== "undefined")
+      document.dispatchEvent(new document.defaultView.Event("youtube-rate-changed"));
+    throw error;
   }
   if (res.status === 204) return null;
   return res.json();
@@ -60,7 +64,9 @@ export const api = {
   youtubeSetToken: (payload) => request("POST", "/youtube/auth/token", payload),
 
   // YouTube Playlists (account)
-  youtubeListAccountPlaylists: () => request("GET", "/youtube/playlists"),
+  youtubeRate: () => request("GET", "/youtube/rate"),
+  youtubeListAccountPlaylists: () => request("GET", "/youtube/playlists?include_durations=false"),
+  youtubePlaylistDuration: (id) => request("GET", `/youtube/playlists/${encodeURIComponent(id)}/duration`),
   youtubeSetPlaylistPrivacy: (playlistId, privacyStatus) =>
     request("PATCH", `/youtube/playlists/${encodeURIComponent(playlistId)}/privacy`, { privacy_status: privacyStatus }),
 

@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from app.models import DownloadJob
 
 
@@ -168,7 +170,12 @@ def test_list_queue_marks_very_old_pending_job_failed_without_progress(client, d
     db.commit()
 
     with patch("app.tasks.celery_app.celery_app.AsyncResult") as mock_async_result, \
-         patch("app.api.queue._redis.get", return_value=None):
+         patch("app.api.queue._redis") as broker, \
+         patch("app.tasks.celery_app.celery_app.control.inspect") as inspect:
+        broker.get.return_value = None
+        broker.exists.return_value = 0
+        worker = inspect.return_value
+        worker.active.return_value = worker.reserved.return_value = worker.scheduled.return_value = {"worker": []}
         mock_async_result.return_value.state = "PENDING"
         resp = client.get("/api/v1/queue")
 
@@ -176,3 +183,40 @@ def test_list_queue_marks_very_old_pending_job_failed_without_progress(client, d
     db.refresh(job)
     assert job.status == "failed"
     assert "without progress" in (job.error_message or "")
+
+
+@pytest.mark.parametrize("condition", ["backlog", "paused", "retry", "reserved", "scheduled", "active", "offline", "outage"])
+def test_paced_queue_does_not_expire_waiting_jobs(client, db, condition, isolated_youtube_rate):
+    job = _make_job(celery_task_id="waiting", created_at=datetime.now(timezone.utc) - timedelta(hours=12))
+    db.add(job)
+    db.commit()
+    with patch("app.tasks.celery_app.celery_app") as celery, patch("app.api.queue._redis") as broker:
+        broker.get.return_value = None
+        broker.exists.return_value = int(condition == "backlog")
+        isolated_youtube_rate.pttl.return_value = 9000 if condition == "paused" else -2
+        if condition == "outage":
+            broker.exists.side_effect = ConnectionError()
+        worker = celery.control.inspect.return_value
+        for name in ("active", "scheduled", "reserved"):
+            entry = {"id": "waiting"}
+            if name == "scheduled":
+                entry = {"request": entry}
+            getattr(worker, name).return_value = {"worker": [entry] if condition == name else []}
+        if condition == "offline":
+            worker.active.return_value = None
+        celery.AsyncResult.return_value.state = "RETRY" if condition == "retry" else "PENDING"
+        assert client.get("/api/v1/queue").status_code == 200
+        if condition in ("backlog", "paused", "outage"):
+            celery.control.inspect.assert_not_called()
+            celery.AsyncResult.assert_not_called()
+    db.refresh(job)
+    assert job.status == "pending"
+
+
+def test_active_download_visible_above_large_pending_queue(client, db):
+    running = _make_job(status="downloading", youtube_id="running")
+    db.add(running)
+    db.add_all([_make_job(youtube_id=f"pending-{i}") for i in range(205)])
+    db.commit()
+    jobs = client.get("/api/v1/queue").json()
+    assert len(jobs) == 200 and jobs[0]["youtube_id"] == "running"

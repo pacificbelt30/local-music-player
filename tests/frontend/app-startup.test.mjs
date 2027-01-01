@@ -116,6 +116,7 @@ test("the real app starts only visible work and initializes each visited screen 
   stub("listTracks", [{ id: 1, title: "Saved", download_url: "#" }]);
   stub("listUrls", []);
   stub("listQueue", []);
+  stub("youtubeRate", { status_code: null, remaining_seconds: 0 });
   stub("syncthingListFolders", []);
   stub("syncthingListDevices", []);
   stub("syncthingStatus", { available: false });

@@ -1,7 +1,5 @@
 import json
 import io
-import os
-import sys
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -310,3 +308,137 @@ def test_periodic_task_routes_to_dedicated_worker():
     from app.tasks.celery_app import celery_app
     assert celery_app.conf.task_routes["app.tasks.ytdlp_update.*"]["queue"] == "updates"
     assert celery_app.conf.beat_schedule["check-ytdlp-update"]["task"] == "app.tasks.ytdlp_update.check"
+
+
+@pytest.mark.parametrize("during_candidate", [False, True])
+def test_rate_limited_probe_defers_without_promoting_or_rejecting(candidate, during_candidate):
+    from app.services import youtube_rate
+
+    active = updates.active_installation()
+    responses = []
+    if during_candidate:
+        responses.append({"version": active["version"], "checks": []})
+    responses.append(youtube_rate.WaitForYouTube(1800))
+    with patch.object(ytdlp_process, "call", side_effect=responses) as probe:
+        state = updates.check(force=True)
+    assert state["status"] == "deferred" and state["active"] == active
+    assert datetime.fromisoformat(state["retry_at"]) > datetime.now(timezone.utc)
+    assert not Path(candidate["path"]).exists()
+    assert probe.call_count == 1 + int(during_candidate)
+    with patch.object(updates, "latest_version") as lookup:
+        assert updates.check()["status"] == "deferred"
+        lookup.assert_not_called()
+
+
+def test_existing_pause_skips_install_even_for_manual_checks(candidate):
+    from app.services import youtube_rate
+
+    with (
+        patch.object(youtube_rate, "status", return_value={"remaining_seconds": 150}),
+        patch.object(updates, "install") as install,
+    ):
+        assert updates.check(force=True)["status"] == "deferred"
+    install.assert_not_called()
+
+
+@pytest.mark.parametrize("code", [403, 429])
+def test_real_ytdlp_stops_after_single_request_and_preserves_retry_after(monkeypatch, code):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from yt_dlp.utils import DownloadError
+    from app.services import youtube_rate
+
+    calls = []
+
+    class Rejected(BaseHTTPRequestHandler):
+        def do_GET(self):
+            calls.append(self.path)
+            self.send_response(code)
+            self.send_header("Retry-After", "9200")
+            self.end_headers()
+            self.wfile.write(b"blocked")
+
+        def log_message(self, *args):
+            pass
+
+    for key in ("no_proxy", "NO_PROXY"):
+        monkeypatch.setenv(key, "127.0.0.1,localhost")
+    with ThreadingHTTPServer(("127.0.0.1", 0), Rejected) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/fixture"
+            with pytest.raises(DownloadError) as error:
+                ytdlp_process.call("resolve_url", {"url": url}, installation=updates.bundled(), timeout=20)
+            assert youtube_rate.refusal(error.value) == (code, 9200)
+            assert calls == ["/fixture"]
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)
+
+
+def test_probe_deferred_in_child_does_not_count_as_another_refusal(tmp_path, isolated_youtube_rate):
+    from app.services import youtube_rate
+
+    installation = fixture_installation(
+        tmp_path,
+        """
+import json, sys
+request=json.loads(sys.stdin.readline())
+print(json.dumps({"type":"error","error_type":"YouTubeRefused","message":"HTTP Error 403",
+                  "deferred_seconds":901}), flush=True)
+""",
+    )
+    with pytest.raises(youtube_rate.WaitForYouTube) as error:
+        updates.run_probe(installation, {}, {})
+    assert error.value.seconds == 901
+    isolated_youtube_rate.eval.assert_not_called()
+
+
+def test_probe_fetches_reference_once_and_keeps_local_format_checks(isolated_youtube_rate):
+    from app.services import ytdlp_probe as probe
+    from types import SimpleNamespace
+
+    calls = []
+
+    def download(**options):
+        calls.append(options["audio_format"])
+        path = options["base_path"] / "reference.mp3"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"reference")
+        options["progress_hook"]({"status": "finished"})
+        return {
+            "youtube_id": "test",
+            "artist": "Example",
+            "title": "Title",
+            "file_path": str(path),
+            "file_format": "mp3",
+            "file_size_bytes": 9,
+        }
+
+    media = {
+        "streams": [{"codec_type": "audio", "codec_name": "mp3"}],
+        "format": {"format_name": "mp3", "duration": "10"},
+    }
+    entries = [{"id": "test", "url_type": "video", "title": "Title"}]
+    playlist = {
+        "playlist_id": "PL1",
+        "playlist_title": "Playlist",
+        "entries": [
+            {"youtube_id": "test", "position": 1, "title": "Title", "artist": None, "duration_secs": 10}
+        ],
+    }
+    checks = ["local " + fmt for fmt in probe.service.AUDIO_FORMATS + probe.service.VIDEO_FORMATS]
+    with (
+        patch.object(probe, "validate_local", return_value={"checks": checks.copy()}),
+        patch.object(probe.service, "resolve_url", return_value=entries),
+        patch.object(probe.service, "get_playlist_info", return_value=playlist),
+        patch.object(probe.service, "download_track", side_effect=download),
+        patch.object(probe.yt_dlp, "YoutubeDL") as ydl,
+        patch.object(probe.subprocess, "run", return_value=SimpleNamespace(stdout=json.dumps(media))),
+    ):
+        ydl.return_value.__enter__.return_value.extract_info.return_value = {"id": "test", "duration": 10}
+        result = probe.validate({"video_url": "video", "playlist_url": "list", "channel_url": "channel"})
+    assert all(check in result["checks"] for check in checks)
+    assert calls == ["mp3"]
+    assert isolated_youtube_rate.eval.call_count == 6
+    assert isolated_youtube_rate.eval.call_args.args[-1] == 10000
