@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
+import {initNavigation} from '../../frontend/js/navigation.js';
 
 const html = await readFile(new URL('../../frontend/index.html', import.meta.url), 'utf8');
 let moduleId = 0;
@@ -71,6 +72,8 @@ async function setup(t, options = {}) {
     }
   });
   const {initPlaylists} = await import(new URL(`../../frontend/js/playlists.js?test=${++moduleId}`, import.meta.url));
+  // Match app.js so the initial route is set before playlist polling subscribes.
+  if (options.navigation) initNavigation();
   initPlaylists();
   dom.window.document.getElementById("sync-add-panel").open=true;
   await until(() => (options.authStatus?.authenticated === false ? document.querySelector('#yt-connect-btn') : document.querySelector('.yt-pl-item')) && (state.syncs.length ? document.querySelector('.yt-sync-card') : document.querySelector('#yt-sync-list .empty-state')));
@@ -579,13 +582,12 @@ test('jump handles a playlist deleted after the completion notice',async t=>{
 });
 
 test('connected account sees addition guidance instead of a request to connect again',async t=>{
-  const state=await setup(t,{authStatus:{authenticated:true,refresh_status:'available'}});
+  const state=await setup(t,{navigation:true,authStatus:{authenticated:true,refresh_status:'available'}});
   assert.match(state.doc.querySelector('#yt-connection-guide-message').textContent,/追加できます/);
   assert.equal(state.doc.querySelector('#yt-connection-guide-action').textContent,'接続設定を開く');
-  const {initNavigation}=await import('../../frontend/js/navigation.js');
-  initNavigation();
   state.doc.querySelector('#yt-connection-guide-action').click();
   assert.equal(state.doc.querySelector('.panel.active').id,'settings-panel');
+  assert.equal(state.count('GET /api/v1/youtube/syncs'),1);
 });
 
 test('disconnected account is guided to connect while URL sync remains available',async t=>{
