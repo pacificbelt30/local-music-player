@@ -1,0 +1,3482 @@
+
+<!doctype html>
+<html lang="ja" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="YouTubeから音楽をダウンロードしてローカルで再生するシステムの仕様書">
+      
+      
+        <meta name="author" content="SyncTune Hub Team">
+      
+      
+      
+        <link rel="prev" href="../setup/external-services/">
+      
+      
+        <link rel="next" href="../setup/syncthing-mobile/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>使い方 - SyncTune Hub</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#_1" class="md-skip">
+          コンテンツにスキップ
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="ヘッダー">
+    <a href=".." title="SyncTune Hub" class="md-header__button md-logo" aria-label="SyncTune Hub" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            SyncTune Hub
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              使い方
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="ダークモードに切り替え"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="ダークモードに切り替え" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="ライトモードに切り替え"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="ライトモードに切り替え" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="検索" placeholder="検索" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="検索">
+        
+        <button type="reset" class="md-search__icon md-icon" title="クリア" aria-label="クリア" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            検索を初期化
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/pacificbelt30/SyncTuneHub" title="リポジトリへ" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="タブ" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  ホーム
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../getting-started/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  はじめに（クイックスタート）
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../setup/external-services/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  初期設定（外部サービス連携）
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="./" class="md-tabs__link">
+        
+  
+  
+    
+  
+  使い方
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../setup/syncthing-mobile/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  モバイル設定
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../future-work/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  今後の課題
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../architecture/overview/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  アーキテクチャ
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../backend/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  バックエンド
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../frontend/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  フロントエンド
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../deployment/linux-setup/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  デプロイ
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="ナビゲーション" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="SyncTune Hub" class="md-nav__button md-logo" aria-label="SyncTune Hub" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    SyncTune Hub
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/pacificbelt30/SyncTuneHub" title="リポジトリへ" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ホーム
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    はじめに（クイックスタート）
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../setup/external-services/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    初期設定（外部サービス連携）
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    使い方
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    使い方
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="目次">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目次
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        画面構成
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        まとめて追加・復旧・持ち出しの確認
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="まとめて追加・復旧・持ち出しの確認">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#url" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        URLもアカウント内の名前も、同じ入口から追加
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        保存プロファイル
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        エラーを原因別にまとめて解決
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        変更履歴と復元
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        サーバー保存と端末への到達を区別
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. 音楽をダウンロードする（ダウンロード画面）
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. 音楽をダウンロードする（ダウンロード画面）">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_8" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        手順
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#url_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        対応 URL
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_9" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        進捗の確認
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#url_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        URL の削除
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. 保存済みファイルを管理・試聴する
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. 保存済みファイルを管理・試聴する">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_10" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        トラック操作
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-youtube" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. YouTube プレイリストを自動同期する（同期画面）
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. YouTube プレイリストを自動同期する（同期画面）">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        他の人の公開・限定公開プレイリストを追加する
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        自分のアカウントから選ぶ場合の認証
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        プレイリストの同期追加
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#dl" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        DLと取得方式の設定
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="DLと取得方式の設定">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_14" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        一括取得のペースと一時停止
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_15" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        音質を選ぶ目安
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#flac" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        FLACを保存できないとき
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#redownload" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        保存済みの曲を再取得する
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_16" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        同期設定の管理
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-syncthing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Syncthing でモバイルに同期する
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4. Syncthing でモバイルに同期する">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_17" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        セットアップ手順
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. 自動同期間隔を設定する
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. 管理操作
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="6. 管理操作">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#db" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        DB とファイルシステムの同期
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_18" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ヘルスチェック
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. よくある問題
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="7. よくある問題">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#youtube" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        YouTube トークンの状態を確認する
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_19" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        追加・実行・削除の結果を確認する
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_20" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        大きな同期プレイリストの確認
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    モバイル設定
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    モバイル設定
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../setup/syncthing-mobile/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Syncthing モバイル設定（iPhone / Android）
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../android-client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Android クライアント設定
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../future-work/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    今後の課題
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    アーキテクチャ
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    アーキテクチャ
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    システム概要
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/data-flow/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    データフロー
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_8" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../backend/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    バックエンド
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_8" id="__nav_8_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    バックエンド
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backend/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    設定
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backend/database/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    データベース
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_8_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../backend/api/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_8_4" id="__nav_8_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_8_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backend/api/urls/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    URL管理
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backend/api/queue/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ダウンロードキュー
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backend/api/tracks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    トラックライブラリ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backend/api/stream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ストリーミング
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backend/api/youtube/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    YouTube連携
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_8_5" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../backend/services/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    サービス層
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_8_5" id="__nav_8_5_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_8_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    サービス層
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backend/services/ytdlp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    yt-dlpサービス
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backend/services/youtube-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    YouTube APIサービス
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backend/services/syncthing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Syncthingサービス
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backend/services/file/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ファイルサービス
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_8_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../backend/tasks/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    タスク
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_8_6" id="__nav_8_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_8_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    タスク
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backend/tasks/download/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ダウンロードタスク
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backend/tasks/sync-playlist/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    プレイリスト同期タスク
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_9" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../frontend/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    フロントエンド
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_9" id="__nav_9_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    フロントエンド
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../frontend/queue/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    キューパネル
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../frontend/library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ライブラリパネル
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../frontend/playlists/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    プレイリストパネル
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../frontend/player/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    プレイヤー
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../frontend/pwa/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    PWAサポート
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    デプロイ
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_10">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    デプロイ
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment/linux-setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Linuxセットアップ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment/docker/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Docker
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment/https/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LAN内のHTTPS・OAuth
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment/local-dev/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ローカル開発
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    環境設定
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="目次">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目次
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        画面構成
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        まとめて追加・復旧・持ち出しの確認
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="まとめて追加・復旧・持ち出しの確認">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#url" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        URLもアカウント内の名前も、同じ入口から追加
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        保存プロファイル
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        エラーを原因別にまとめて解決
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        変更履歴と復元
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        サーバー保存と端末への到達を区別
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. 音楽をダウンロードする（ダウンロード画面）
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. 音楽をダウンロードする（ダウンロード画面）">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_8" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        手順
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#url_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        対応 URL
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_9" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        進捗の確認
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#url_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        URL の削除
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. 保存済みファイルを管理・試聴する
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. 保存済みファイルを管理・試聴する">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_10" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        トラック操作
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-youtube" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. YouTube プレイリストを自動同期する（同期画面）
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. YouTube プレイリストを自動同期する（同期画面）">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        他の人の公開・限定公開プレイリストを追加する
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        自分のアカウントから選ぶ場合の認証
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        プレイリストの同期追加
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#dl" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        DLと取得方式の設定
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="DLと取得方式の設定">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_14" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        一括取得のペースと一時停止
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_15" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        音質を選ぶ目安
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#flac" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        FLACを保存できないとき
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#redownload" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        保存済みの曲を再取得する
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_16" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        同期設定の管理
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-syncthing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Syncthing でモバイルに同期する
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4. Syncthing でモバイルに同期する">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_17" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        セットアップ手順
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. 自動同期間隔を設定する
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. 管理操作
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="6. 管理操作">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#db" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        DB とファイルシステムの同期
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_18" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ヘルスチェック
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. よくある問題
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="7. よくある問題">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#youtube" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        YouTube トークンの状態を確認する
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_19" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        追加・実行・削除の結果を確認する
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_20" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        大きな同期プレイリストの確認
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="_1">使い方ガイド<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h1>
+<h2 id="_2">画面構成<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<p>初期画面は <strong>同期</strong> です。PCは左側、スマホは下部のナビゲーションで画面を切り替えます。</p>
+<table>
+<thead>
+<tr>
+<th>画面</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>同期</td>
+<td>登録済み・自動同期が有効・要対応の件数、プレイリストの停止・再開</td>
+</tr>
+<tr>
+<td>ダウンロード</td>
+<td>URL追加、進捗、失敗した処理の再試行</td>
+</tr>
+<tr>
+<td>ファイル</td>
+<td>保存済みファイルの検索・取得・削除・試聴</td>
+</tr>
+<tr>
+<td>設定</td>
+<td>YouTube接続、Syncthing、自動処理・通知、診断、HTTPS設定の案内</td>
+</tr>
+</tbody>
+</table>
+<p>「同期を追加」で追加欄を開きます。曲一覧・エラー詳細・今すぐ同期・削除は同期プレイリスト一覧の各行をクリックするか「詳細」から右側のパネルで操作します。
+パネルは閉じるボタンまたはパネル内でEscapeを押して閉じられます。
+画面切り替えでは一覧を作り直さず、試聴プレイヤーは操作したときだけ表示します。</p>
+<hr />
+<h2 id="_3">まとめて追加・復旧・持ち出しの確認<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<h3 id="url">URLもアカウント内の名前も、同じ入口から追加<a class="headerlink" href="#url" title="Permanent link">&para;</a></h3>
+<p><strong>同期 → URL・名前から追加</strong> に、動画・プレイリスト・チャンネルのURLを1行ずつ貼り付けます。一度に20件まで確認できます。接続中のアカウントのプレイリストは名前から検索できます。検索結果が多い場合は名前を絞り込んでください。</p>
+<p><strong>内容を確認</strong> で種類・曲数・重複・取得可否を表示し、選択した対象だけ追加します。公開・限定公開の共有URLはYouTubeへのログイン不要です。非公開プレイリストの公開範囲を勝手に変更することはありません。</p>
+<p>動画とチャンネルはダウンロード画面、プレイリストは同期プレイリスト一覧で確認します。ダウンロード画面の「URL・名前からまとめて追加」も同じ入口を開きます。従来の個別追加は折りたたみ欄から利用できます。</p>
+<p>確認結果の有効期間は15分です。登録済みでキューへの追加が失敗したものは、ページを閉じた後でも「要対応」から再開できます。未登録のまま期限を過ぎた対象は再確認が必要です。登録後に削除した対象を再試行で勝手に復活させません。</p>
+<h3 id="_4">保存プロファイル<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h3>
+<p><strong>設定 → 保存プロファイル</strong> に「スマホ用」「音質優先」「動画保存」の標準設定があります。「音質優先」の初期値は <strong>FLAC</strong> です。<strong>編集</strong> から MP3 320 kbps などに切り替え、<strong>プロファイルを保存</strong> を押します。標準設定の名前は固定です。変更後は <strong>初期値に戻す</strong> で復元できます。<strong>コピーして編集</strong> で、別名の設定も作れます。共有フォルダの範囲は、Syncthingで実際に共有しているダウンロード全体か、プレイリストのフォルダ自体に合わせます。プロファイルを選択しても、Syncthingの共有先や公開範囲は変更しません。</p>
+<p>追加時にプロファイルを選ぶと、設定をその同期に保存します。プロファイルを編集・削除しても既存の同期は維持します。変更したい場合は <strong>既存同期へ適用 → 対象を選択 → 変更内容と再取得量を確認 → 適用</strong> の順に操作します。適用前に内容が変わった場合やDL中の場合は再確認が必要です。</p>
+<p>再取得量の表示は現在のファイル量に基づく目安です。形式変更前のファイルも保持するため、追加の空き容量が必要です。</p>
+<h3 id="_5">エラーを原因別にまとめて解決<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h3>
+<p>同期画面の <strong>要対応</strong> を開くと、認証・通信・取得不可・設定・保存ファイルの消失など、原因ごとの対象と操作を表示します。概要の要対応件数からも開けます。</p>
+<ul>
+<li>認証切れ: 設定から再接続すると、有効な自動同期をまとめて再試行します。一時停止中の同期は自動再開しません。</li>
+<li>通信失敗: 自動再試行に加え、対象をまとめて再試行できます。</li>
+<li>取得できない動画: 今後の取得から除外できます。同期の履歴、または要対応内の「取得から除外中」から戻せます。</li>
+<li>途中の追加処理: 登録を重複させずにキューへの追加を再開できます。</li>
+</ul>
+<h3 id="_6">変更履歴と復元<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h3>
+<p>各同期の詳細にある <strong>変更履歴・保留中の曲</strong> で、追加・保留・取得失敗・復元・プロファイル変更を確認できます。同じ原因の連続した失敗はまとめます。履歴は最近100件、保留曲は200件ずつ表示します。</p>
+<p>同期元から消えた曲は、既定で7日間ファイルを保留します。期間内なら <strong>復元して保持</strong> でファイルをそのまま戻せます。期限を過ぎた後の定期処理で、アプリの保存領域内にあり、他の記録が参照していないファイルだけ整理します。期限切れ後の復元では再取得します。</p>
+<p>復元した曲は同期元から消えたままでも保持します。<strong>保持を解除</strong> すると次回同期で再判定します。保留日数は設定から1～90日に変更でき、すでに保留中の曲にも適用します。</p>
+<h3 id="_7">サーバー保存と端末への到達を区別<a class="headerlink" href="#_7" title="Permanent link">&para;</a></h3>
+<p>プロファイルに共有フォルダと端末を指定すると、各同期に「取得中」「サーバー保存済み」「端末へ転送中」「持ち出し可能」などを表示します。サーバー上の実ファイルを確認し、指定した端末が接続中で、対象ファイルの版・サイズ・更新時刻と端末側の保持情報が一致した場合にだけ、到達済みとします。</p>
+<p>フォルダ全体の100%だけで到達済みとは判定しません。端末がオフライン、共有されていない、索引が古い、確認に失敗した場合は未確認と表示します。ファイル情報の確認キャッシュは最大30秒です。「持ち出し可能」は確認時点の状態を示します。</p>
+<h2 id="1">1. 音楽をダウンロードする（ダウンロード画面）<a class="headerlink" href="#1" title="Permanent link">&para;</a></h2>
+<h3 id="_8">手順<a class="headerlink" href="#_8" title="Permanent link">&para;</a></h3>
+<ol>
+<li><strong>ダウンロード画面</strong>上部の入力欄に YouTube URL を貼り付ける</li>
+<li>表示された保存形式・品質を確認（通常は設定画面に保存した値を使用。その回だけ変える場合は <strong>「今回だけ変更」</strong> を開く）</li>
+<li><strong>「追加してダウンロード」</strong> をクリック</li>
+</ol>
+<p>登録が完了すると <strong>登録済みのURL</strong> に追加され、バックグラウンドでダウンロードが始まります。</p>
+<p>自動同期しているプレイリスト・チャンネルのファイルを「ファイル」画面から削除した場合、その動画が同期元に残っていれば次回の自動同期で再取得します。</p>
+<h3 id="url_1">対応 URL<a class="headerlink" href="#url_1" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>種別</th>
+<th>例</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>動画 1 件</td>
+<td><code>https://www.youtube.com/watch?v=dQw4w9WgXcQ</code></td>
+</tr>
+<tr>
+<td>プレイリスト</td>
+<td><code>https://www.youtube.com/playlist?list=PLxxxx</code></td>
+</tr>
+<tr>
+<td>チャンネル</td>
+<td><code>https://www.youtube.com/@ChannelName</code></td>
+</tr>
+</tbody>
+</table>
+<p>プレイリスト・チャンネルを登録すると、含まれる全動画がキューに追加されます。</p>
+<h3 id="_9">進捗の確認<a class="headerlink" href="#_9" title="Permanent link">&para;</a></h3>
+<p><strong>ダウンロードキュー</strong> にリアルタイムで進捗バーが表示されます。</p>
+<table>
+<thead>
+<tr>
+<th>表示</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pending</code></td>
+<td>キュー待ち</td>
+</tr>
+<tr>
+<td><code>downloading</code> + バー</td>
+<td>ダウンロード中</td>
+</tr>
+<tr>
+<td>完了したジョブが一覧から消える</td>
+<td>ダウンロード完了。保存済みファイルは「ファイル」画面で確認</td>
+</tr>
+<tr>
+<td><code>failed</code> + ↺</td>
+<td>失敗（↺ でリトライ）</td>
+</tr>
+</tbody>
+</table>
+<p>ワーカー停止などで処理が中断した場合は、キューの表示・進捗通知時に状態を確認します。開始から10分以上経過してタスクの失敗・取消が確認できたジョブは、再試行可能な <code>failed</code> に切り替わります。タスク状態が不明な場合は、開始から2時間以上経過し、進捗が途絶え、応答したワーカーの実行一覧にも見つからない場合に切り替わります。実行中の変換や、ワーカーから応答がないだけの場合は失敗扱いにしません。</p>
+<h3 id="url_2">URL の削除<a class="headerlink" href="#url_2" title="Permanent link">&para;</a></h3>
+<p><strong>登録済みのURL</strong> の各行の <strong>✕</strong> をクリックします。ダウンロード済みファイルは削除されません。</p>
+<hr />
+<h2 id="2">2. 保存済みファイルを管理・試聴する<a class="headerlink" href="#2" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong>ファイル</strong>画面でタイトルやアーティスト名を検索</li>
+<li>聴きたいファイルの <strong>試聴</strong> を押して、そのファイルを再生</li>
+<li>小さな操作欄で再生・一時停止・シークを操作。<strong>✕</strong> で停止して閉じる</li>
+</ol>
+<p>行のクリックだけでは再生しません。再読み込み時も試聴欄は自動表示しません。</p>
+<h3 id="_10">トラック操作<a class="headerlink" href="#_10" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>ボタン</th>
+<th>動作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>↓</strong></td>
+<td>音声ファイルをブラウザにダウンロード</td>
+</tr>
+<tr>
+<td><strong>🗑</strong></td>
+<td>DB レコード・ファイル・サムネイルをすべて削除（確認あり）</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="3-youtube">3. YouTube プレイリストを自動同期する（同期画面）<a class="headerlink" href="#3-youtube" title="Permanent link">&para;</a></h2>
+<h3 id="_11">他の人の公開・限定公開プレイリストを追加する<a class="headerlink" href="#_11" title="Permanent link">&para;</a></h3>
+<ol>
+<li>YouTubeで対象プレイリストの共有URLをコピー</li>
+<li><strong>同期 → 同期を追加 → 共有URLから追加</strong> に貼り付ける</li>
+<li><strong>同期追加</strong> をクリック</li>
+</ol>
+<p>自分が所有していないプレイリストでも利用できます。YouTubeアカウントへのログインは不要で、設定画面でAPI方式を選択していても、この追加欄は共有URLで取得します。非公開プレイリストは共有URLだけでは取得できません。</p>
+<h3 id="_12">自分のアカウントから選ぶ場合の認証<a class="headerlink" href="#_12" title="Permanent link">&para;</a></h3>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">方法 A: OAuth2 で接続（推奨）</label><label for="__tabbed_1_2">方法 B: トークンを直接入力</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<ol>
+<li><strong>設定</strong>画面の <strong>「YouTubeアカウントに接続」</strong> をクリック</li>
+<li>Google のログイン画面でアカウントを選択・許可</li>
+<li>認証後に設定画面で接続状態を確認</li>
+</ol>
+<div class="admonition note">
+<p class="admonition-title">事前準備</p>
+<p><code>.env</code> に <code>YOUTUBE_CLIENT_ID</code> と <code>YOUTUBE_CLIENT_SECRET</code> の設定が必要です。<br />
+→ <a href="../deployment/configuration/#youtube-oauth2-設定">環境設定 &gt; YouTube OAuth2 設定</a></p>
+</div>
+</div>
+<div class="tabbed-block">
+<p><code>YOUTUBE_CLIENT_ID</code> / <code>YOUTUBE_CLIENT_SECRET</code> なしで利用できます。</p>
+<ol>
+<li><strong>「トークンを直接入力」</strong> をクリック</li>
+<li><a href="https://developers.google.com/oauthplayground/">Google OAuth 2.0 Playground</a> でトークンを取得<ul>
+<li>Step 1: <code>https://www.googleapis.com/auth/youtube</code> を入力（非公開→限定公開の切替も行う場合。読み取りのみなら <code>youtube.readonly</code>）</li>
+<li><strong>「Authorize APIs」</strong> → <strong>「Exchange authorization code for tokens」</strong> を実行</li>
+<li><strong>Access token</strong> をコピー（必要なら <strong>Refresh token</strong> も）</li>
+</ul>
+</li>
+<li>フォームに貼り付けて <strong>「保存」</strong> をクリック</li>
+</ol>
+<div class="admonition tip">
+<p class="admonition-title">トークンの更新</p>
+<p><strong>「トークンを更新」</strong> ボタンから同フォームを再度開けます。<br />
+Access Token の有効期限は通常 1 時間です。</p>
+</div>
+</div>
+</div>
+</div>
+<h3 id="_13">プレイリストの同期追加<a class="headerlink" href="#_13" title="Permanent link">&para;</a></h3>
+<ol>
+<li><strong>同期を追加</strong> を開き、「アカウントのプレイリスト」から同期したいプレイリストの <strong>「+ 同期追加」</strong> をクリック</li>
+<li>「同期中のプレイリスト」に追加され、ダウンロードが自動開始</li>
+</ol>
+<p>保存形式・品質・公開プレイリストの取得方式は、<strong>設定 → ダウンロード・取得方式</strong> に保存した値を使用します。非公開プレイリストはAPI方式を初期選択し、公開範囲を自動では変更しません。追加ダイアログの <strong>「今回だけ設定を変更」</strong> から、その同期だけ別の形式や方式を選べます。</p>
+<h3 id="dl">DLと取得方式の設定<a class="headerlink" href="#dl" title="Permanent link">&para;</a></h3>
+<p><strong>設定 → ダウンロード・取得方式</strong> で次の項目を保存できます。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>選択肢</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>保存形式</td>
+<td>MP3 / M4A / FLAC / AAC / OGG / MP4 / WEBM</td>
+</tr>
+<tr>
+<td>音声の品質</td>
+<td>96 / 128 / 160 / 192 / 224 / 256 / 320 kbps、最高品質（可変）</td>
+</tr>
+<tr>
+<td>FLAC変換に失敗した場合</td>
+<td>別形式で保存しない（初期値） / MP3 / M4A / AAC / OGG</td>
+</tr>
+<tr>
+<td>代替形式の音質</td>
+<td>上と同じビットレートまたは可変。初期値は320 kbps</td>
+</tr>
+<tr>
+<td>アカウントのプレイリスト取得方式</td>
+<td>共有URL / YouTube API</td>
+</tr>
+<tr>
+<td>YouTubeの取得ペース・開始間隔</td>
+<td>1〜300秒。初期値は10秒</td>
+</tr>
+<tr>
+<td>取得を拒否されたときの待ち時間</td>
+<td>1〜120分。初期値は15分</td>
+</tr>
+</tbody>
+</table>
+<p>初期値は MP3 192 kbps です。上段のボタンで MP3 320 kbps、FLAC、M4A 256 kbps、MP3 128 kbps を選ぶか、下の選択欄で組み合わせを決めて <strong>設定を保存</strong> します。新しく追加する同期とダウンロードで使用します。既存の同期と保存済みのファイルはそのままです。APIで明示した形式・品質は保存値より優先されます。</p>
+<h4 id="_14">一括取得のペースと一時停止<a class="headerlink" href="#_14" title="Permanent link">&para;</a></h4>
+<p><strong>設定 → ダウンロード・取得方式 → YouTubeの取得ペース</strong> で数値を変更し、<strong>設定を保存</strong> を押します。再起動は不要です。通常のダウンロード、プレイリスト同期、保存済みの曲の再取得、yt-dlpの更新検証で同じ制限を共有します。</p>
+<ul>
+<li>前の曲の開始から指定秒数が過ぎ、かつ前の曲の取得処理が終わると、次の曲を開始できます。初期値の10秒なら、100曲の最後の曲が開始するまで最短でも約16分半です。実際の所要時間には通信や変換、ほかの処理の待ち時間が加わります。</li>
+<li>yt-dlpがHTTP 403・429を返した場合や、YouTube Data APIで利用制限を検出した場合は、新たな取得を一時停止します。制限が続くと待ち時間を15分、30分、60分、120分と延ばします。サーバーが <code>Retry-After</code> でより長く待つよう指定した場合は、その時間を優先します。設定変更や手動の再試行でも、進行中の待ち時間は短くなりません。</li>
+<li>画面に表示される再開予定時刻は目安です。キューに入った曲は順に自動再開します。再取得に失敗しても、保存済みファイルは差し替えません。拒否が続いて再試行の上限に達した曲は、エラー内容を確認してください。追加前のプレビューや総再生時間の取得など、キューに入っていない操作は解除後にもう一度実行します。</li>
+<li>403には権限不足、非公開、地域制限などの原因もあります。間隔を広げても解決しない場合があります。YouTube Data APIの権限不足の場合は接続や公開範囲を確認してください。</li>
+</ul>
+<p>アカウントのプレイリスト一覧は、タイトルや曲数を先に表示します。総再生時間が必要な場合は、その行の <strong>総再生時間を取得</strong> を押してください。</p>
+<h4 id="_15">音質を選ぶ目安<a class="headerlink" href="#_15" title="Permanent link">&para;</a></h4>
+<ul>
+<li><strong>MP3 320 kbps</strong> は幅広い端末で再生できます。1曲4分で約9.6 MB、192 kbpsなら約5.8 MBです。通信量や端末の空き容量を重視するなら M4A か低いビットレートも選べます。</li>
+<li><strong>FLAC</strong> は取得できた音声をデコードし、指定した音量・無音処理の後に可逆圧縮します。YouTubeの配信音声は通常すでに圧縮されています。FLACでもビットレートを上げても、配信前に失われた情報の復元はできません。FLACなら保存時の追加の非可逆圧縮を避けられますが、容量が増えます。</li>
+<li>数値はエンコード時の目標です。<strong>最高品質（可変）</strong> は音声に応じてビットレートが変わります。曲の欄で保存時の設定を確認できます。ファイルから読み取った値が異なる場合は実測値も表示します。FLACはビットレート指定が不要です。MP4 / WEBM は動画として扱います。</li>
+</ul>
+<h4 id="flac">FLACを保存できないとき<a class="headerlink" href="#flac" title="Permanent link">&para;</a></h4>
+<p>FLACへの変換に失敗した場合に限り、設定済みの代替形式で同じ取得元の音声から変換を試みます。初期設定では代替保存を行いません。代替保存が成功した曲は、実際の形式・品質と「FLACから代替保存」を表示します。代替形式の設定は、標準プロファイルや既存の同期など、すべてのFLAC取得に共通です。変更したら再取得の前に <strong>設定を保存</strong> してください。</p>
+<p>非公開化や削除、認証・通信エラーによって音源を取得できない場合、空き容量や書き込み権限の不足で保存できない場合は代替形式へ切り替えません。原因を解消してから再試行してください。変換や保存に失敗した場合、すでに保存済みの音声は維持します。</p>
+<h3 id="redownload">保存済みの曲を再取得する<a class="headerlink" href="#redownload" title="Permanent link">&para;</a></h3>
+<ol>
+<li><strong>設定 → ダウンロード・取得方式 → 既存の曲を再取得</strong> を開きます。<strong>「ファイル」の全楽曲</strong> と、同期プレイリストは別々に選択できます。同期の詳細から <strong>保存済みの曲を再取得</strong> を押すと、そのプレイリストだけを対象にできます。</li>
+<li>1曲だけ変更する場合は <strong>ファイル</strong> または <strong>同期 → プレイリストの詳細 → トラック一覧を表示</strong> で、該当する曲の <strong>再取得</strong> を押します。</li>
+<li>今回の保存形式・音質を選び、<strong>対象と容量を確認</strong> を押します。設定が同じ曲は通常スキップします。同じ音質でも取り直したい場合は <strong>同じ形式・音質の曲も再取得する</strong> にチェックを入れます。以前のバージョンで品質記録がない曲は、FLACを除き再取得の候補に含みます。</li>
+<li>対象曲数・現在のファイル容量・代替保存の設定を確認し、<strong>再取得を開始</strong> を押します。確認結果は15分間有効です。対象や設定が変わった場合は再確認してください。動画、未取得、処理中、削除済み、取得から除外中の曲は対象外です。</li>
+<li>進捗は「ダウンロード」または「同期」で確認できます。「ファイル」の失敗はダウンロードキューから、同期の失敗は「要対応」から再試行できます。</li>
+</ol>
+<p>再取得では元の配信音声をもう一度取得します。今後の取得設定や同期先は変わりません。停止中の同期を選ぶと今回だけ実行します。今後の同期も変更するには <strong>保存プロファイル → 既存同期へ適用</strong> を使います。</p>
+<p><strong>容量と同期に関する注意</strong></p>
+<p>確認時の容量は保存中のファイルサイズです。作業用に元の配信音声と変換後のファイルの領域も必要です。同じ形式では変換と検査に成功した後、元のファイルを差し替えます。ほかの曲も参照中のファイルは別名で保存します。形式を変えると以前のファイルもディスクに残り、Syncthingで両方が端末に届く場合があります。アプリから開く曲は新しいファイルです。名前・アーティスト・再生回数・プレイリスト内の順序を維持します。</p>
+<h3 id="_16">同期設定の管理<a class="headerlink" href="#_16" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>ボタン</th>
+<th>動作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>同期</strong></td>
+<td>自動同期が一時停止中でも、今回の同期を1回実行</td>
+</tr>
+<tr>
+<td><strong>一時停止 / 再開</strong></td>
+<td>自動同期の有効・無効を切り替え</td>
+</tr>
+<tr>
+<td><strong>削除</strong></td>
+<td>設定を削除（ファイルも削除するか選択可）</td>
+</tr>
+<tr>
+<td><strong>トラック一覧</strong></td>
+<td>同期済みトラックの一覧を展開</td>
+</tr>
+</tbody>
+</table>
+<p>手動の「同期」では自動同期の有効・無効は変更しません。</p>
+<p>同期トラックの停滞は、登録時刻と実際のダウンロード開始時刻を分けて判定します。長い待機後に開始した処理や、進捗がある処理、ワーカーで実行中の変換は、登録から2時間を超えていても失敗扱いにしません。開始時刻を記録していない更新前のダウンロードや、ワーカーの状態を確認できない処理も、経過時間だけでは失敗扱いにしません。</p>
+<p>同期の追加・一時停止・再開では、表示しているプレイリスト一覧を消さず、変更したカードと同期バッジを更新します。
+開いているトラック一覧・エラー詳細やスクロール位置も維持します。
+同期画面を表示している間は、件数・完了状態・エラーと、開いている詳細内のトラック一覧を5秒ごとに自動更新します。別の画面や非表示タブでは更新を止めます。取得に失敗しても現在の一覧と開いた詳細を残し、次の更新で再確認します。アカウントのプレイリスト取得APIは自動更新しません。</p>
+<p>手動同期と定期同期が重なっても、同じ同期・トラックの処理はワーカー間の共有ロックで1件ずつ実行します。自動同期を一時停止すると未開始のDLは待機に戻り、再開後の同期で取得します。開始済みのDLは完了させます。「同期」で明示的に依頼した1回分は一時停止中でも実行します。</p>
+<p><a href="../sync-testing/">並行実行・コンテナ検証の手順</a>も参照できます。</p>
+<p>ワーカーが異常終了した場合は、ロックの有効期限（通常120秒）が切れた後、次の手動同期・定期同期で中断したDLを再取得します。処理中に「ファイルも削除」を選んで同期を削除した場合、遅れて完了したファイルも公開しません。「設定のみ削除」の場合はファイルを残します。</p>
+<p>YouTube側でプレイリストを変更した場合は「アカウントのプレイリスト」の <strong>更新</strong> を押してください。
+ダウンロード件数などを再取得する場合は「同期中のプレイリスト」の <strong>更新</strong> を使います。
+再取得に失敗した場合は現在の一覧を残し、一覧の上にエラーを表示します。</p>
+<p>自動同期間隔は「自動同期間隔 / YouTubeプレイリスト」セレクターで変更できます（手動のみ〜24時間）。</p>
+<hr />
+<h2 id="4-syncthing">4. Syncthing でモバイルに同期する<a class="headerlink" href="#4-syncthing" title="Permanent link">&para;</a></h2>
+<p><code>downloads/</code> フォルダを Syncthing で共有すると、スマートフォンに音楽ファイルを自動転送できます。</p>
+<h3 id="_17">セットアップ手順<a class="headerlink" href="#_17" title="Permanent link">&para;</a></h3>
+<ol>
+<li>PC とスマートフォンに <a href="https://syncthing.net/">Syncthing</a> をインストール</li>
+<li>PC の Syncthing GUI（<code>http://localhost:8384</code>）を開く</li>
+<li>設定 → API キーをコピーして <code>.env</code> の <code>SYNCTHING_API_KEY</code> に設定</li>
+<li><code>downloads/</code> フォルダを共有フォルダとして追加</li>
+<li>スマートフォン側でデバイスとフォルダを承認</li>
+</ol>
+<p>画面右上の <strong>Syncthing バッジ</strong> で同期状態を確認できます。</p>
+<table>
+<thead>
+<tr>
+<th>バッジ</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Syncthing: off</code></td>
+<td>未設定または接続不可</td>
+</tr>
+<tr>
+<td><code>Syncing…</code></td>
+<td>同期中</td>
+</tr>
+<tr>
+<td><code>Synced 100%</code></td>
+<td>同期完了</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="5">5. 自動同期間隔を設定する<a class="headerlink" href="#5" title="Permanent link">&para;</a></h2>
+<p><strong>Queue パネル下部の「自動同期間隔 / URLキュー」</strong> セレクターで、登録 URL（プレイリスト・チャンネル）の定期チェック間隔を設定します。</p>
+<table>
+<thead>
+<tr>
+<th>設定</th>
+<th>動作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>手動のみ</td>
+<td>自動チェックしない</td>
+</tr>
+<tr>
+<td>15分〜24時間</td>
+<td>指定間隔で全 URL を再チェックし、新着動画を自動ダウンロード</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="6">6. 管理操作<a class="headerlink" href="#6" title="Permanent link">&para;</a></h2>
+<h3 id="db">DB とファイルシステムの同期<a class="headerlink" href="#db" title="Permanent link">&para;</a></h3>
+<p>ファイルを手動削除したなど、DB にレコードがあるがファイルが存在しないトラックを一括削除します。</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://localhost:8000/api/v1/admin/rescan
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="c1"># → {"removed": 3}</span>
+</code></pre></div>
+<h3 id="_18">ヘルスチェック<a class="headerlink" href="#_18" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>curl<span class="w"> </span>http://localhost:8000/api/v1/health
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="c1"># → {"status":"ok","redis_connected":true,"db_ok":true,"worker_active":true}</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>フィールド</th>
+<th>説明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>status</code></td>
+<td><code>ok</code>（正常）または <code>degraded</code>（Redis/DB 障害）</td>
+</tr>
+<tr>
+<td><code>redis_connected</code></td>
+<td>Redis 接続状態</td>
+</tr>
+<tr>
+<td><code>db_ok</code></td>
+<td>DB 接続状態</td>
+</tr>
+<tr>
+<td><code>worker_active</code></td>
+<td>Celery ワーカーの応答状態</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="7">7. よくある問題<a class="headerlink" href="#7" title="Permanent link">&para;</a></h2>
+<details class="question">
+<summary>URL を登録してもダウンロードが始まらない</summary>
+<p>Celery ワーカーが起動しているか確認してください。<br />
+<code>GET /api/v1/health</code> で <code>worker_active: false</code> の場合はワーカーを再起動します。</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>restart<span class="w"> </span>worker
+</code></pre></div>
+</details>
+<details class="question">
+<summary>ダウンロードが <code>failed</code> になる</summary>
+<ul>
+<li><strong>ダウンロードキュー</strong> の <code>failed</code> ジョブの <strong>↺</strong> でリトライできます</li>
+<li>非公開・削除済み動画は再試行しても失敗します</li>
+<li>yt-dlp のバージョンが古い場合は更新が必要です</li>
+</ul>
+</details>
+<details class="question">
+<summary>音楽が再生できない</summary>
+<p>トラックカードをクリックしても再生バーが表示されない場合、音声ファイルが存在しない可能性があります。
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://localhost:8000/api/v1/admin/rescan
+</code></pre></div></p>
+</details>
+<details class="question">
+<summary>YouTube 認証が失敗する</summary>
+<p>以下を順番に確認してください。</p>
+<p><strong>「このアプリは Google で確認されていません」と表示される</strong><br />
+Google Cloud Console の OAuth 同意画面で「テストユーザー」に自分の Google アカウントを追加してください。
+テストユーザー未登録の場合、認証がブロックされます。</p>
+<p><strong>「redirect_uri_mismatch」エラーが出る</strong><br />
+<code>.env</code> の <code>YOUTUBE_REDIRECT_URI</code> と Google Cloud Console の「承認済みリダイレクト URI」が完全一致していることを確認してください。
+末尾スラッシュ・http/https の違いも含めて一字一句同じである必要があります。</p>
+<p><strong>localhost 以外のホストでリダイレクト URI が解決できない</strong><br />
+ブラウザを動かしているマシンの <code>/etc/hosts</code>（Windows: <code>C:\Windows\System32\drivers\etc\hosts</code>）に
+サーバーのホスト名と IP の対応を追加してください。
+→ 詳細: <a href="../setup/external-services/#リダイレクト-uri-の設定環境別">リダイレクト URI の設定（環境別）</a></p>
+<p><strong>プレイリストの取得が「チャンネルが見つかりません」などのエラーになる</strong><br />
+認証に使った Google アカウントに YouTube チャンネルが開設されていることを確認してください。
+Google アカウントがあっても YouTube チャンネル未作成のアカウントでは API 呼び出しが失敗します。
+→ <a href="https://support.google.com/youtube/answer/1646861">YouTube チャンネルを作成する</a></p>
+<p><strong>上記以外</strong><br />
+- <code>.env</code> の <code>YOUTUBE_CLIENT_ID</code>・<code>YOUTUBE_CLIENT_SECRET</code> が正しいか確認
+- YouTube Data API v3 が Google Cloud Console で有効化されているか確認</p>
+</details>
+<details class="question">
+<summary>認証済みなのに 401 / 502 エラーでプレイリストが取得できない</summary>
+<p>認証後しばらくして突然エラーになる場合は、トークンが失効している可能性があります。
+最も多い原因は <strong>OAuth 同意画面「テスト」モードによるリフレッシュトークン 7 日失効</strong> です。</p>
+<p>→ 詳細な原因別チェックリスト: <a href="../setup/external-services/#youtube-api-401-エラー-チェックシート">YouTube API 401 エラー チェックシート</a></p>
+</details>
+<details class="question">
+<summary>Syncthing バッジが「off」のまま</summary>
+<ul>
+<li><code>SYNCTHING_API_KEY</code> が設定されているか確認</li>
+<li>Syncthing が起動しているか、<code>SYNCTHING_URL</code> が正しいか確認</li>
+</ul>
+</details>
+<h3 id="youtube">YouTube トークンの状態を確認する<a class="headerlink" href="#youtube" title="Permanent link">&para;</a></h3>
+<p>YouTube の接続欄には、アクセストークンの期限、更新トークンの有無・期限、最終更新成功日時を別々に表示します。
+「接続を確認」は更新トークンを使って実際にアクセストークンを更新します。通常の状態表示では Google への確認は行いません。
+API 利用時にも、アクセストークンの期限が近ければ自動更新し、その結果を保存します。</p>
+<ul>
+<li><strong>再認証が必要</strong>: Google が更新トークンを拒否した場合など。OAuth で再接続してください。</li>
+<li><strong>設定を確認</strong>: OAuth クライアントの設定が不足、または Google に拒否されています。</li>
+<li><strong>一時的な失敗</strong>: 通信失敗など。回復後に接続確認を再試行できます。</li>
+<li><strong>更新トークン期限が不明</strong>: Google が期限を返していません。無期限を保証する表示ではありません。</li>
+</ul>
+<p>Google の公開ステータスは自動取得できません。テストモードを使用している場合は <code>.env</code> に
+<code>YOUTUBE_OAUTH_PUBLISH_STATUS=testing</code> を指定すると、OAuth フローで新しく更新トークンを取得した日時から7日を期限の<strong>目安</strong>として表示します。
+本番モードでは <code>production</code>、不明な場合は既定の <code>unknown</code> を使ってください。変更後はAPI・worker・beatを再作成してください。
+この設定は Google 側の公開ステータスを変更せず、7日の制限も解除しません。
+既存トークンや直接貼り付けたトークンの取得日時は推測しないため、OAuth で再認証するまでは目安も不明です。
+Google が明示的な期限を返した場合は、その期限を優先します。
+自動更新できるアクセストークンの短い期限だけでは再認証通知を送りません。</p>
+<h3 id="_19">追加・実行・削除の結果を確認する<a class="headerlink" href="#_19" title="Permanent link">&para;</a></h3>
+<p>同期を追加すると、プレイリスト名と「追加した同期を見る」が表示されます。
+このボタンで追加した行へ移動でき、通知は閉じるボタンで消せます。
+詳細パネル内で同期を実行した場合、そのパネル内に依頼中・キュー登録済み・失敗理由を表示します。
+キュー登録済みは同期の完了を意味しません。
+ファイル削除に失敗した場合は対象行に理由が表示され、「削除を再試行」から確認後に再実行できます。
+失敗しただけでは一覧を消したり、他のファイルを削除したりしません。</p>
+<p>同期追加欄のYouTube案内は接続状態に応じて変わります。認証情報がある場合は追加方法、未接続なら設定への接続案内、更新拒否時は再認証の案内を表示します。通信失敗は未接続や認証切れと断定せず、接続状態の確認を案内します。</p>
+<p>同期プレイリスト一覧は行全体から詳細を開けます。一時停止・再開ボタンや詳細パネル内の操作では、行クリックの処理は実行しません。キーボードでは右端の詳細ボタン（矢印）を使用できます。</p>
+<h3 id="_20">大きな同期プレイリストの確認<a class="headerlink" href="#_20" title="Permanent link">&para;</a></h3>
+<p>詳細で曲一覧を開くと50曲ずつ表示します。「前へ」「次へ」で移動でき、タイトル・アーティスト名と状態で絞り込めます。自動更新中もページや検索条件を保ちます。取得に失敗した場合は表示を残し、「再試行」から取得し直せます。</p>
+<p>ファイル・ダウンロード・設定のデータは、必要な画面を初めて開いたときに読み込みます。アカウントのプレイリストは追加欄の「アカウントから選ぶ・個別に追加」を開くと取得します。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  ページトップへ戻る
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.expand", "navigation.top", "navigation.indexes", "search.suggest", "search.highlight", "content.code.copy", "content.code.annotate", "content.tooltips"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "\u30b3\u30d4\u30fc\u3057\u307e\u3057\u305f", "clipboard.copy": "\u30af\u30ea\u30c3\u30d7\u30dc\u30fc\u30c9\u3078\u30b3\u30d4\u30fc", "search.result.more.one": "\u3053\u306e\u30da\u30fc\u30b8\u5185\u306b\u3082\u30461\u4ef6\u898b\u3064\u304b\u308a\u307e\u3057\u305f", "search.result.more.other": "\u3053\u306e\u30da\u30fc\u30b8\u5185\u306b\u3042\u3068#\u4ef6\u898b\u3064\u304b\u308a\u307e\u3057\u305f", "search.result.none": "\u4f55\u3082\u898b\u3064\u304b\u308a\u307e\u305b\u3093\u3067\u3057\u305f", "search.result.one": "1\u4ef6\u898b\u3064\u304b\u308a\u307e\u3057\u305f", "search.result.other": "#\u4ef6\u898b\u3064\u304b\u308a\u307e\u3057\u305f", "search.result.placeholder": "\u691c\u7d22\u30ad\u30fc\u30ef\u30fc\u30c9\u3092\u5165\u529b\u3057\u3066\u304f\u3060\u3055\u3044", "search.result.term.missing": "\u691c\u7d22\u306b\u542b\u307e\u308c\u306a\u3044", "select.version": "\u30d0\u30fc\u30b8\u30e7\u30f3\u5207\u308a\u66ff\u3048"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
