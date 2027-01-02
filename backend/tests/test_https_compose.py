@@ -29,6 +29,20 @@ def config(directory, extra_env=None, **values):
 
 
 
+def test_api_sync_worker_is_separate_from_delayed_downloads(tmp_path):
+    result = config(tmp_path, HTTPS_HOSTNAME='music.home.arpa')
+    assert result.returncode == 0, result.stderr
+    services = json.loads(result.stdout)['services']
+    worker = services['worker']
+    playlists = services['playlist-worker']
+    command = playlists['command']
+    assert command[command.index('-Q') + 1] == 'playlist-api'
+    assert '--concurrency=1' in command
+    assert worker['command'][worker['command'].index('-Q') + 1] == 'downloads,scheduler'
+    assert playlists['environment'] == worker['environment']
+    assert playlists['volumes'] == worker['volumes']
+
+
 def test_https_requires_an_explicit_hostname(tmp_path):
     result = config(tmp_path)
     assert result.returncode != 0

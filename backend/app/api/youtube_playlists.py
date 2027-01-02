@@ -234,9 +234,9 @@ def playlist_duration(playlist_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/rate")
-def rate_status():
+def rate_status(include_api: bool = False):
     try:
-        return youtube_rate.status()
+        return youtube_rate.status(include_api=include_api)
     except RedisError as exc:
         raise HTTPException(503, "YouTubeの取得状況を確認できません") from exc
 
@@ -370,8 +370,8 @@ def create_sync(payload: YoutubePlaylistSyncCreate, db: Session = Depends(get_db
     db.refresh(sync)
 
     if sync.enabled:
-        from app.tasks.sync_playlist import sync_youtube_playlist
-        sync_youtube_playlist.apply_async(args=[sync.id])
+        from app.tasks.sync_playlist import enqueue_sync
+        enqueue_sync(sync.id, sync.source_type)
 
     return _build_sync_response(sync, db)
 
@@ -446,8 +446,8 @@ def run_sync_now(sync_id: int, db: Session = Depends(get_db)):
         if not access_token:
             raise HTTPException(status_code=401, detail="Not authenticated with YouTube")
 
-    from app.tasks.sync_playlist import sync_youtube_playlist
-    sync_youtube_playlist.apply_async(args=[sync.id], kwargs={"manual": True})
+    from app.tasks.sync_playlist import enqueue_sync
+    enqueue_sync(sync.id, sync.source_type, kwargs={"manual": True})
     return {"queued": True}
 
 

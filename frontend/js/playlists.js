@@ -17,6 +17,7 @@ let syncListRequest = 0;
 let lastAddedSyncId = null;
 let authPending, authRendered = false, accountAuthenticated = false;
 let accountLoaded = false, accountLoading = false;
+let rate = {mediaPaused: false, apiPaused: false};
 
 function accountPickerVisible() {
   const add = document.getElementById("sync-add-panel");
@@ -102,6 +103,12 @@ export function initPlaylists() {
   activateAddition();
   document.getElementById("yt-refresh-account-btn")?.addEventListener("click", renderAccountPlaylists);
   document.getElementById("yt-refresh-syncs-btn")?.addEventListener("click", renderSyncList);
+  document.addEventListener("youtube-rate-updated", ({detail}) => {
+    if (rate.mediaPaused === detail.mediaPaused && rate.apiPaused === detail.apiPaused) return;
+    rate = detail;
+    const dialog = document.getElementById("yt-add-sync-dialog");
+    if (dialog) updateMethodSummary(dialog);
+  });
 }
 
 function startSyncPolling() {
@@ -539,6 +546,27 @@ async function createUrlSyncWithRetry(playlistId, audio_format, audio_quality, b
 
 // ── Add Sync Dialog ───────────────────────────────────────────────────────────
 
+function updateMethodSummary(dialog) {
+  const method = dialog.querySelector('input[name="yt-sync-method"]:checked').value;
+  const summary = dialog.querySelector("#yt-dialog-method-summary");
+  const confirm = dialog.querySelector("#yt-sync-confirm-btn");
+  // A URL sync resolves the playlist immediately. Avoid changing a private
+  // playlist's visibility if the subsequent URL lookup would be refused.
+  confirm.disabled = method !== "api" && (rate.mediaPaused || (method === "url-switch" && rate.apiPaused));
+  if (confirm.disabled) {
+    summary.textContent = rate.mediaPaused
+      ? "共有URLの取得は一時停止中です。" + (rate.apiPaused ? "" : "API同期なら曲一覧を取得できます。")
+      : "公開範囲の変更はYouTube Data APIの再開後に行えます。";
+    dialog.querySelector(".media-overrides").open = true;
+  } else if (method === "api") {
+    summary.textContent = rate.apiPaused
+      ? "追加後、YouTube Data APIの再開を待って同期します。"
+      : rate.mediaPaused ? "APIで曲一覧を取得し、ダウンロードは再開後に行います。" : "YouTube APIで取得します。";
+  } else {
+    summary.textContent = method === "url-switch" ? "限定公開に変更して共有URLで取得します。" : "共有URLで取得します（API不要）。";
+  }
+}
+
 function showAddSyncDialog(btn) {
   const existing = document.getElementById("yt-add-sync-dialog");
   if (existing) existing.remove();
@@ -571,12 +599,12 @@ function showAddSyncDialog(btn) {
     methodSectionHTML = `
       <p class="yt-auth-hint" style="margin-bottom:8px">
         このプレイリストは<strong>${escHtml(privacyLabel(privacy))}</strong>です。
-        共有URL経由でアクセスする方式（API不要）にしますか？
+        曲一覧の取得方法を選べます。
       </p>
       <div class="yt-sync-method" style="margin-bottom:8px">
         <label style="display:block;margin-bottom:4px">
           <input type="radio" name="yt-sync-method" value="url" checked>
-          共有リンク同期（API不要・推奨）
+          共有URL同期（API不要）
         </label>
         <label style="display:block">
           <input type="radio" name="yt-sync-method" value="api">
@@ -593,7 +621,7 @@ function showAddSyncDialog(btn) {
     <div class="yt-add-sync-dialog-inner">
       <div class="yt-add-sync-dialog-title">同期設定: ${escHtml(btn.dataset.name)}</div>
       <div class="download-default-summary"><span id="yt-dialog-media-summary"></span><a href="#settings" id="yt-dialog-settings-link">設定を変更</a></div>
-      <p class="muted-hint" id="yt-dialog-method-summary"></p>
+      <p class="muted-hint" id="yt-dialog-method-summary" role="status"></p>
       <details class="media-overrides"><summary>今回だけ設定を変更</summary>
       ${methodSectionHTML}
       <div class="format-row" style="margin-bottom:8px">
@@ -621,8 +649,7 @@ function showAddSyncDialog(btn) {
   function updateSummary() {
     updateQuality(format.value, quality);
     dialog.querySelector("#yt-dialog-media-summary").textContent = mediaDescription(format.value, quality.value);
-    const method = dialog.querySelector('input[name="yt-sync-method"]:checked').value;
-    dialog.querySelector("#yt-dialog-method-summary").textContent = method === "api" ? "YouTube APIで取得します。" : method === "url-switch" ? "限定公開に変更して共有URLで取得します。" : "共有URLで取得します（API不要）。";
+    updateMethodSummary(dialog);
   }
   dialog.addEventListener("change", updateSummary);
   updateSummary();
@@ -886,9 +913,11 @@ function prepareSyncDetails(card, sync) {
       panel.closest(".yt-sync-card").classList.remove("details-open");
       panel.closest(".yt-sync-card").querySelector(".yt-sync-detail-btn").setAttribute("aria-expanded", "false");
     });
-    drawer.querySelector(".youtube-rate-notice")?.remove();
-    const notice = document.querySelector("#playlists-panel > .youtube-rate-notice");
-    if (notice) heading.after(notice.cloneNode(true));
+    drawer.querySelectorAll(".youtube-rate-notice, .youtube-api-notice").forEach(n => n.remove());
+    const mediaNotice = document.querySelector("#left-panel > .youtube-rate-notice");
+    const apiNotice = document.querySelector("#settings-panel > .youtube-api-notice");
+    if (apiNotice && sync.source_type === "api") heading.after(apiNotice.cloneNode(true));
+    if (mediaNotice) heading.after(mediaNotice.cloneNode(true));
     drawer.hidden = false;
     card.classList.add("details-open");
     open.setAttribute("aria-expanded", "true");

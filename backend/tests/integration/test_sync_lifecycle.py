@@ -55,7 +55,9 @@ class Stack:
         self.run(node,*args,self.image,'python','/test-boot.py',node)
         if node=='api':
             self.port=int(self.docker('port',self.name+'-api','8000/tcp').rsplit(':',1)[1]);wait(lambda:self.request('GET','/settings'))
-        else:wait(lambda:self.docker('exec',self.name+'-api','python','-c',"from app.tasks.celery_app import celery_app; print(bool(celery_app.control.ping(timeout=1)))")=='True')
+        else:
+            ping = f"from app.tasks.celery_app import celery_app; print(bool(celery_app.control.ping(destination=['fixture@{node}'],timeout=1)))"
+            wait(lambda: self.docker('exec', self.name+'-api', 'python', '-c', ping) == 'True')
     def request(self,method,path,body=None):
         req=urllib.request.Request(f'http://127.0.0.1:{self.port}/api/v1{path}',method=method,data=json.dumps(body).encode() if body is not None else None,headers={'Content-Type':'application/json'})
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=10) as response:
@@ -313,7 +315,15 @@ def test_youtube_rate_serializes_library_redownload_and_playlist(stack):
     assert all(b - a >= 0.9 for a, b in zip(starts, starts[1:]))
 
 
-def test_youtube_rate_refusal_blocks_manual_requests_and_resumes_automatically(stack):
+@pytest.fixture(scope="module")
+def account(stack):
+    stack.start_app("playlists")
+    stack.request("POST", "/youtube/auth/token", {"access_token": "fixture-token", "expires_in": 3600})
+    return stack
+
+
+def test_youtube_rate_refusal_blocks_yt_dlp_but_api_sync_continues_and_downloads_resume(account):
+    stack = account
     request = stack.request
     song, second = "limit-tone1", "limit-tone2"
     blocked = stack.root / "fixtures" / ("refuse-" + song)
@@ -332,13 +342,70 @@ def test_youtube_rate_refusal_blocks_manual_requests_and_resumes_automatically(s
         wait(lambda: any(j["youtube_id"] == song and j["status"] == "pending"
                          for j in request("GET", "/queue")))
         assert stack.starts(song) == 1 and stack.starts(second) == 0
+        # Fill every ETA slot on the downloader. Account reads and initial,
+        # manual and Beat-triggered API syncs still need to make progress.
+        songs = [f"api-tone-{i}" for i in range(6)]
+        stack.remote("PLaccount", songs[:4])
+        listing = request("GET", "/youtube/playlists?include_durations=false")
+        assert listing[0]["playlist_id"] == "PLaccount"
+        sync = request("POST", "/youtube/syncs", {
+            "source_type": "api", "playlist_id": "PLaccount", "playlist_name": "My library"
+        })
+        wait(lambda: len(stack.tracks(sync)) == 4)
+        wait(lambda: int(stack.docker("exec", stack.name+"-redis", "redis-cli", "hlen", "unacked")) >= 4)
+        stack.remote("PLaccount", songs[:5])
+        request("POST", f"/youtube/syncs/{sync['id']}/run")
+        wait(lambda: len(stack.tracks(sync)) == 5)
+        assert request("GET", "/youtube/playlists/PLaccount/duration")["total_duration_secs"] == 300
+        stack.remote("PLaccount", songs)
+        stack.docker("exec", stack.name+"-api", "python", "-c", """
+from app.tasks.celery_app import celery_app
+check = celery_app.conf.beat_schedule["check-youtube-playlist-sync"]
+celery_app.send_task(check["task"], kwargs=check["kwargs"], **check["options"])
+""")
+        wait(lambda: len(stack.tracks(sync)) == 6)
+        assert request("GET", "/youtube/rate?include_api=true")["data_api"]["remaining_seconds"] == 0
+        assert request("GET", "/youtube/rate")["status_code"] == 403
+        assert all(t["status"] == "pending" for t in stack.tracks(sync))
+        delivery = request("GET", f"/workspace/syncs/{sync['id']}/delivery")
+        assert delivery["total"] == 6 and delivery["downloading"] == 0
+        assert not any(stack.starts(vid) for vid in songs)
         wait(lambda: {song, second}.issubset(t["youtube_id"] for t in request("GET", "/tracks")), timeout=85)
+        wait(lambda: all(t["status"] == "complete" for t in stack.tracks(sync)))
+        assert all(stack.starts(vid) == 1 for vid in songs)
         assert request("GET", "/youtube/rate") == {"status_code": None, "remaining_seconds": 0}
         assert stack.starts(song) == 2 and stack.starts(second) == 1
     finally:
         blocked.unlink(missing_ok=True)
         stack.docker("exec", stack.name + "-redis", "redis-cli", "del", "lmp:youtube:pause", "lmp:youtube:strikes")
         request("PATCH", "/settings", {"youtube_cooldown_minutes": 15})
+
+
+def test_data_api_quota_stops_only_account_requests(account):
+    stack = account
+    request = stack.request
+    quota = stack.root / "fixtures" / "quota"
+    log = stack.root / "fixtures" / "data-api.log"
+    quota.touch()
+    try:
+        with pytest.raises(urllib.error.HTTPError) as error:
+            request("GET", "/youtube/playlists?include_durations=false")
+        assert error.value.code == 429 and int(error.value.headers["Retry-After"]) == 4200
+        calls = log.read_text()
+        with pytest.raises(urllib.error.HTTPError) as blocked:
+            request("GET", "/youtube/playlists/PLaccount/duration")
+        assert blocked.value.code == 429 and log.read_text() == calls
+        assert request("GET", "/youtube/rate") == {"status_code": None, "remaining_seconds": 0}
+        stack.remote("PLurlonly", ["api-free"])
+        sync = stack.add("PLurlonly")
+        wait(lambda: stack.tracks(sync) and stack.tracks(sync)[0]["status"] == "complete")
+        assert stack.starts("api-free") == 1
+        paused = request("GET", "/youtube/rate?include_api=true")["data_api"]
+        assert paused["status_code"] == 403 and 4100 < paused["remaining_seconds"] <= 4200
+    finally:
+        quota.unlink(missing_ok=True)
+        stack.docker("exec", stack.name+"-redis", "redis-cli", "del",
+                     "lmp:youtube:api:pause", "lmp:youtube:api:strikes")
 
 
 def test_youtube_rate_exponential_pause_and_retry_after_across_processes(stack):
@@ -351,19 +418,22 @@ with SessionLocal() as db:
     delays = [rate.record_refusal(db, 403).seconds for _ in range(5)]
     longer = rate.record_refusal(db, 429, 10800).seconds
     preserved = rate.record_refusal(db, 403).seconds
-    print(json.dumps([delays, longer, preserved]))
+    api_delays = [rate.record_refusal(db, 429, scope=rate.Scope.DATA_API).seconds for _ in range(2)]
+    print(json.dumps([delays, longer, preserved, api_delays]))
 """
     try:
         result = stack.docker("exec", stack.name + "-worker", "python", "-c", cmd)
-        assert json.loads(result.splitlines()[-1]) == [[900, 1800, 3600, 7200, 7200], 10800, 10800]
-        blocked = stack.request("GET", "/youtube/rate")
+        assert json.loads(result.splitlines()[-1]) == [[900, 1800, 3600, 7200, 7200], 10800, 10800, [900, 1800]]
+        blocked = stack.request("GET", "/youtube/rate?include_api=true")
+        assert 1790 <= blocked["data_api"]["remaining_seconds"] <= 1800
         assert blocked["status_code"] == 429 and 10790 <= blocked["remaining_seconds"] <= 10800
         with pytest.raises(urllib.error.HTTPError) as response:
             stack.add("PLnotreachable")
         assert response.value.code == 429
         assert int(response.value.headers["Retry-After"]) > 10780
     finally:
-        stack.docker("exec", stack.name + "-redis", "redis-cli", "del", "lmp:youtube:pause", "lmp:youtube:strikes")
+        stack.docker("exec", stack.name + "-redis", "redis-cli", "del", "lmp:youtube:pause", "lmp:youtube:strikes",
+                     "lmp:youtube:api:pause", "lmp:youtube:api:strikes")
 
 
 def test_youtube_rate_large_batch_keeps_unstarted_songs_in_broker(stack):

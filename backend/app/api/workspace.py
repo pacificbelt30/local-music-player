@@ -473,8 +473,8 @@ class IntakeCommit(TokenInput):
 
 @router.post("/intake/commit")
 def commit_intake(payload: IntakeCommit, db: Session = Depends(get_db)):
-    from app.tasks.sync_playlist import sync_youtube_playlist
     from app.tasks.download import resolve_url
+    from app.tasks.sync_playlist import enqueue_sync
 
     value = lock(db, "intake", payload.token)
     try:
@@ -608,10 +608,12 @@ def commit_intake(payload: IntakeCommit, db: Session = Depends(get_db)):
                     update_plan(db, row, plan)
                     db.commit()  # Creation and retry identity are atomic.
                 result = plan["results"][key]
-                task = sync_youtube_playlist if item["kind"] == "sync" else resolve_url
-                task.apply_async(
-                    args=[record_id], task_id=result["task_id"], retry=False
-                )
+                if item["kind"] == "sync":
+                    enqueue_sync(
+                        record_id, item["source_type"], task_id=result["task_id"], retry=False
+                    )
+                else:
+                    resolve_url.apply_async(args=[record_id], task_id=result["task_id"], retry=False)
                 result["dispatched"] = True
                 result.pop("error", None)
             except Exception:

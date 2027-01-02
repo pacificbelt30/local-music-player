@@ -69,7 +69,7 @@ services:
         condition: service_healthy
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
 
-  worker:
+  worker: &worker
     build: .
     restart: unless-stopped
     env_file: .env
@@ -89,6 +89,11 @@ services:
       syncthing:
         condition: service_healthy
     command: celery -A app.tasks.celery_app.celery_app worker --loglevel=info -Q downloads,scheduler
+
+  # A full set of delayed yt-dlp tasks must not stall Data API playlist reads.
+  playlist-worker:
+    <<: *worker
+    command: celery -A app.tasks.celery_app.celery_app worker --loglevel=info -Q playlist-api --concurrency=1 --hostname=playlists@%h
 
   updater:
     build: .

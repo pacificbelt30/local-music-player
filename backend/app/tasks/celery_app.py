@@ -3,6 +3,8 @@ from celery.schedules import crontab
 
 from app.config import settings
 
+PLAYLIST_API_QUEUE = "playlist-api"
+
 celery_app = Celery(
     "music_player",
     broker=settings.redis_url,
@@ -44,6 +46,13 @@ celery_app.conf.update(
         },
         "check-youtube-playlist-sync": {
             "task": "app.tasks.scheduler.periodic_youtube_playlist_sync",
+            "kwargs": {"source_type": "api"},
+            "options": {"queue": PLAYLIST_API_QUEUE},
+            "schedule": crontab(minute="*/5"),
+        },
+        "check-youtube-url-playlist-sync": {
+            "task": "app.tasks.scheduler.periodic_youtube_playlist_sync",
+            "kwargs": {"source_type": "url"},
             "schedule": crontab(minute="*/5"),
         },
         "check-oauth-expiry": {

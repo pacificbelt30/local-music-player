@@ -245,4 +245,6 @@ alembic downgrade -1                         # 1 つ前に戻す
 | `youtube_download_interval_seconds` | `10` | YouTubeのダウンロード開始間隔（1〜300秒） |
 | `youtube_cooldown_minutes` | `15` | YouTubeによる取得制限時の最初の待ち時間（1〜120分） |
 | `url_sync_last_run` | — | URL 同期の最終実行日時（ISO 形式） |
-| `youtube_sync_last_run` | — | YouTube 同期の最終実行日時（ISO 形式） |
+| `youtube_api_sync_last_run` | — | YouTube Data API 同期の最終実行日時（ISO 形式） |
+| `youtube_url_sync_last_run` | — | 共有URL同期の最終実行日時（ISO 形式） |
+| `youtube_sync_last_run` | — | 旧版の共通の最終実行日時。各方式の初回のみ参照 |

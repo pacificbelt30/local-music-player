@@ -82,7 +82,7 @@ async function setup(t, options = {}) {
         token: "a".repeat(32),
         profile: profile(),
         items: [
-          { title: "Shared <img>", kind: "sync", count: 2, state: "available" },
+          { title: "Shared <img>", kind: "sync", source_type: "url", count: 2, state: "available" },
           { title: "Existing", state: "registered" },
         ],
       };
@@ -135,6 +135,7 @@ test("one intake accepts mixed inputs, previews safely and commits only selected
   form.dispatchEvent(new s.dom.window.Event("submit", { cancelable: true }));
   await until(() => document.querySelector(".intake-item"));
   assert.match(document.querySelector(".intake-item").textContent, /<img>/);
+  assert.match(document.querySelector(".intake-item").textContent, /共有URL同期/);
   assert.equal(document.querySelector(".intake-item img"), null);
   assert.equal(
     document.querySelectorAll(".intake-item input:disabled").length,
@@ -151,6 +152,23 @@ test("one intake accepts mixed inputs, previews safely and commits only selected
     [0],
   );
   assert.equal(s.state.refreshes, 1);
+});
+
+test("account name search shows which playlists can sync during a yt-dlp cooldown", async t => {
+  const s = await setup(t, {rate: {status_code: 403, remaining_seconds: 60}});
+  s.state.handlers.set("POST /intake/preview", () => ({
+    profile: profile(),
+    items: ["api", "url"].map(source_type => ({
+      kind: "sync", title: "Playlist", source_type, state: "available", count: 3,
+    })),
+  }));
+  const form = document.querySelector("#workspace-intake");
+  form.elements.text.value = "Playlist";
+  form.dispatchEvent(new s.dom.window.Event("submit", { cancelable: true }));
+  await until(() => document.querySelectorAll(".intake-item").length === 2);
+  const [account, shared] = document.querySelectorAll(".intake-item");
+  assert.match(account.textContent, /API同期/);
+  assert.match(shared.textContent, /共有URL同期/);
 });
 
 test("editing input while its preview is pending discards stale preview", async (t) => {
@@ -232,6 +250,19 @@ test("one grouped outage exposes reconnect and reports bulk retry failure withou
     document.querySelector(".workspace-issues [role=status]").textContent,
     /offline/,
   );
+});
+
+test("tracks found during a media pause are waiting until a worker starts downloading", async t => {
+  const s = await setup(t, {rate: {status_code: 403, remaining_seconds: 60}});
+  const state = { state: "downloading", downloading: 0, total: 2, verified: 0 };
+  s.state.handlers.set("GET /syncs/1/delivery", () => state);
+  await s.poll();
+  const label = s.row.querySelector(".delivery-state");
+  assert.match(label.textContent, /ダウンロード待ち/);
+  assert.equal(label.classList.contains("is-ready"), false);
+  state.downloading = 1;
+  await s.poll();
+  assert.match(label.textContent, /取得中/);
 });
 
 test("delivery labels become unknown after a failure and never keep a ready badge", async (t) => {
@@ -462,7 +493,7 @@ test("changing the selection invalidates a delayed redownload preview", async (t
   assert.equal(s.count("POST", "/profiles/apply"), 0);
 });
 
-test("rate limit is shared across panels, cleared on resume, and not polled in the background", async t => {
+test("legacy yt-dlp limit is cleared on resume and not polled in the background", async t => {
   const s = await setup(t, { rate: {status_code:403, remaining_seconds:74} });
   const notices = [...document.querySelectorAll(".panel > .youtube-rate-notice")];
   assert.equal(notices.length, 4);
@@ -477,4 +508,32 @@ test("rate limit is shared across panels, cleared on resume, and not polled in t
   document.dispatchEvent(new s.dom.window.Event("youtube-rate-changed"));
   await until(() => notices.every(n => n.hidden && n.textContent === ""));
   assert.equal(s.state.rateReads, 2);
+});
+
+test("each YouTube limit only appears where it applies and clears independently", async t => {
+  const ready = { status_code: null, remaining_seconds: 0 };
+  const quota = { status_code: 429, remaining_seconds: 90 };
+  const media = { status_code: 403, remaining_seconds: 45 };
+  const s = await setup(t, { rate: { ...ready, data_api: quota } });
+  const downloads = [...document.querySelectorAll(".youtube-rate-notice")];
+  const account = [...document.querySelectorAll(".youtube-api-notice")];
+  const panel = document.getElementById("playlists-panel");
+  const reload = (dl, api) => {
+    s.state.rate = { ...dl, data_api: api };
+    document.dispatchEvent(new s.dom.window.Event("youtube-rate-changed"));
+  };
+  assert.equal(account.length, 2);
+  assert.ok(account.every(n => !n.hidden && /Data API HTTP 429/.test(n.textContent)));
+  assert.ok(downloads.every(n => n.hidden));
+  assert.match(panel.textContent, /共有URLの取得は続けられます/);
+  reload(media, quota);
+  await until(() => downloads.every(n => !n.hidden && /yt-dlp HTTP 403/.test(n.textContent)));
+  assert.ok(account.every(n => !n.hidden));
+  assert.doesNotMatch(panel.textContent, /API同期は使えます|共有URLの取得は続けられます/);
+  reload(media, ready);
+  await until(() => account.every(n => n.hidden && !n.textContent));
+  assert.match(panel.textContent, /API同期は使えます/);
+  assert.doesNotMatch(document.getElementById("left-panel").textContent, /API同期は使えます/);
+  reload(ready, ready);
+  await until(() => downloads.every(n => n.hidden && !n.textContent));
 });

@@ -83,7 +83,7 @@ export function openRedownload({ format, quality, track, sync = false, playlist 
     </form>`;
   const get = (selector) => dialog.querySelector(selector);
   const form = get("form");
-  const notice = owner.querySelector(".panel.active > .youtube-rate-notice");
+  const notice = owner.querySelector("#left-panel > .youtube-rate-notice");
   if (notice) form.prepend(notice.cloneNode(true));
   const fields = get("fieldset");
   const fmt = form.elements.namedItem("audio_format");

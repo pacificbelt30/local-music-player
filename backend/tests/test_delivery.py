@@ -99,6 +99,23 @@ def test_file_evidence_confirms_selected_device(client, db, tmp_path):
     assert result["state"] == "ready" and result["verified"] == 1
 
 
+def test_waiting_tracks_are_distinct_from_active_downloads_and_failures(db, tmp_path):
+    source, files = setup(db, tmp_path, count=3)
+    first, second, _ = db.query(PlaylistSyncTrack).order_by(PlaylistSyncTrack.id).all()
+    first.status = second.status = "pending"
+    db.commit()
+    waiting = run(db, source, files, tmp_path)
+    assert waiting["state"] == "downloading" and waiting["downloading"] == 0
+    assert waiting["server_saved"] == 1
+    first.status = "downloading"
+    db.commit()
+    active = run(db, source, files, tmp_path)
+    assert active["state"] == "downloading" and active["downloading"] == 1
+    second.status = "failed"
+    db.commit()
+    assert run(db, source, files, tmp_path)["state"] == "needs_attention"
+
+
 @pytest.mark.parametrize(
     "change",
     ["no_peer", "temporary", "wrong_version", "old_mtime", "deleted", "wrong_size"],

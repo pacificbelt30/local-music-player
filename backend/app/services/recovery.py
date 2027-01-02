@@ -108,6 +108,7 @@ def members(db):
                 {
                     "kind": "sync",
                     "id": sync.id,
+                    "source_type": sync.source_type,
                     "sync_id": sync.id,
                     "title": sync.playlist_name,
                     "category": classify(sync.last_error, sync.source_type == "api"),
@@ -239,9 +240,9 @@ def groups(db):
 def retry_category(db, category, verify=True, manual=True):
     from app.services import youtube_api_service
     from app.tasks.sync_playlist import (
-        sync_youtube_playlist,
-        enqueue_playlist_track,
         _redis,
+        enqueue_playlist_track,
+        enqueue_sync,
     )
     from app.api.queue import retry_job
     from fastapi import HTTPException
@@ -285,16 +286,16 @@ def retry_category(db, category, verify=True, manual=True):
             s.id for s in db.query(YoutubePlaylistSync).filter_by(enabled=True).all()
         }
         selected = [item for item in selected if item.get("sync_id") in enabled]
-    sync_ids = {item["id"] for item in selected if item["kind"] == "sync"}
-    for sync_id in sync_ids:
+    syncs = {item["id"]: item["source_type"] for item in selected if item["kind"] == "sync"}
+    for sync_id, source_type in syncs.items():
         try:
-            sync_youtube_playlist.apply_async(args=[sync_id], kwargs={"manual": manual})
+            enqueue_sync(sync_id, source_type, kwargs={"manual": manual})
             queued += 1
         except Exception:
             errors.append({"kind": "sync", "id": sync_id})
     for item in selected:
         try:
-            if item["kind"] == "track" and item["sync_id"] not in sync_ids:
+            if item["kind"] == "track" and item["sync_id"] not in syncs:
                 track = db.get(PlaylistSyncTrack, item["id"])
                 if _redis.exists(f"lmp:playlist-track:{track.id}"):
                     waiting += 1

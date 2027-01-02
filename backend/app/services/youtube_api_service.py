@@ -149,9 +149,8 @@ def get_fresh_access_token(db, force=False) -> str | None:
 
 
 def _request(method, url, **kwargs):
-    # Pace every page, including videos.list batches. OAuth has its own
-    # endpoints and must remain usable while media downloads are paused.
-    with youtube_rate.access():
+    # Pace every page and write against the Data API's own quota.
+    with youtube_rate.access(scope=youtube_rate.Scope.DATA_API):
         response = method(url, **kwargs)
         response.raise_for_status()
         return response

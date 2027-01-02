@@ -70,6 +70,7 @@ async def readiness(db, sync):
         "device_id": sync.target_device_id,
         "total": len(tracks),
         "server_saved": 0,
+        "downloading": 0,
         "verified": 0,
         "checked": 0,
         "state": "empty",
@@ -83,29 +84,28 @@ async def readiness(db, sync):
         if sync.target_scope == "playlist"
         else settings.downloads_path
     )
+    needs_attention = False
     for track in tracks:
-        if track.status == "complete" and track.file_path:
+        if track.status == "downloading":
+            result["downloading"] += 1
+        elif track.status == "failed":
+            needs_attention = True
+        if track.status != "complete":
+            continue
+        if track.file_path:
             path = Path(track.file_path)
             try:
                 stat = path.stat()
                 if path.is_file():
                     saved.append((path, stat.st_size, stat.st_mtime_ns))
+                    continue
             except (OSError, ValueError):
                 pass
+        needs_attention = True  # A completed track is missing its local file.
     result["server_saved"] = len(saved)
     if len(saved) < len(tracks):
-        result["state"] = (
-            "needs_attention"
-            if any(
-                t.status == "failed"
-                or (
-                    t.status == "complete"
-                    and (not t.file_path or not Path(t.file_path).is_file())
-                )
-                for t in tracks
-            )
-            else "downloading"
-        )
+        # Keep the existing state for clients that group active and queued songs.
+        result["state"] = "needs_attention" if needs_attention else "downloading"
         return result
     if not sync.target_device_id or not sync.target_folder_id:
         result["state"] = "server_saved"

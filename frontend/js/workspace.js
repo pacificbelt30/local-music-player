@@ -139,6 +139,9 @@ export function initWorkspace() {
       check.checked = item.state === "available";
       check.disabled = item.state !== "available";
       const content = el("span", "intake-item-info");
+      const kind = item.kind === "sync"
+        ? (item.source_type === "url" ? "共有URL同期" : "API同期")
+        : (item.url_type === "channel" ? "チャンネル" : "動画");
       content.append(
         el("strong", "", item.title),
         el(
@@ -150,7 +153,7 @@ export function initWorkspace() {
               ? "同じURLが含まれています"
               : item.state === "unavailable"
                 ? item.error
-                : `${item.kind === "sync" ? "プレイリスト同期" : item.url_type === "channel" ? "チャンネル" : "動画"} · ${item.count ?? "—"}件 · ${plan.profile.name} · ${mediaDescription(plan.profile.audio_format, plan.profile.audio_quality)}`,
+                : `${kind} · ${item.count ?? "—"}件 · ${plan.profile.name} · ${mediaDescription(plan.profile.audio_format, plan.profile.audio_quality)}`,
         ),
       );
       row.append(check, content);
@@ -924,7 +927,10 @@ export function initWorkspace() {
               "GET",
               `/syncs/${card.dataset.syncId}/delivery`,
             );
-            output.textContent = `${result.device_name ? result.device_name + " · " : ""}${labels[result.state] || labels.unknown}${result.total && card.dataset.targetDevice ? ` · ${result.verified}/${result.total}曲確認済み` : ""}`;
+            const label = result.state === "downloading" && result.downloading === 0
+              ? "ダウンロード待ち"
+              : labels[result.state] || labels.unknown;
+            output.textContent = `${result.device_name ? result.device_name + " · " : ""}${label}${result.total && card.dataset.targetDevice ? ` · ${result.verified}/${result.total}曲確認済み` : ""}`;
             output.classList.toggle("is-ready", result.state === "ready");
             output.title = result.checked_at
               ? `最終確認: ${new Date(result.checked_at * 1000).toLocaleString("ja-JP")}（最大30秒の確認キャッシュ）`
@@ -948,22 +954,36 @@ export function initWorkspace() {
     readingRate = true;
     nextRateCheck = Date.now() + 15000;
     try {
-      const { status_code: code, remaining_seconds: remaining } = await api.youtubeRate();
-      const paused = remaining > 0;
-      let message = "";
-      if (paused) {
-        const resume = new Date(Date.now() + remaining * 1000);
+      const media = await api.youtubeRate();
+      const dataApi = media.data_api;
+      function resumeTime(seconds) {
+        const resume = new Date(Date.now() + seconds * 1000);
         const time = resume.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
         const day = resume.toLocaleDateString() === new Date().toLocaleDateString()
           ? "" : resume.toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" }) + " ";
-        message = "YouTubeの取得を一時停止中（HTTP " + code + "）。" +
-          day + time + "ごろから、待機中の曲を1曲ずつ自動で再開します。";
         nextRateCheck = Math.min(nextRateCheck, resume.getTime());
+        return day + time;
       }
-      for (const notice of document.querySelectorAll(".youtube-rate-notice")) {
-        if (notice.textContent !== message) notice.textContent = message;
-        notice.hidden = !paused;
+      function show(selector, message, playlistHint = "") {
+        for (const notice of document.querySelectorAll(selector)) {
+          const text = message && notice.parentElement.id === "playlists-panel" ? message + playlistHint : message;
+          if (notice.textContent !== text) notice.textContent = text;
+          notice.hidden = !message;
+        }
       }
+      const mediaPaused = media.remaining_seconds > 0;
+      const apiPaused = dataApi?.remaining_seconds > 0;
+      const mediaNotice = mediaPaused
+        ? `ダウンロードと共有URLの取得を一時停止中（yt-dlp HTTP ${media.status_code}）。${resumeTime(media.remaining_seconds)}ごろから待機中の曲を1曲ずつ自動で再開します。`
+        : "";
+      const apiNotice = apiPaused
+        ? `アカウント一覧の取得とAPI同期を一時停止中（YouTube Data API HTTP ${dataApi.status_code}）。再開の目安は${resumeTime(dataApi.remaining_seconds)}です。`
+        : "";
+      show(".youtube-rate-notice", mediaNotice, dataApi && !apiPaused ? " アカウント一覧の取得とAPI同期は使えます。" : "");
+      show(".youtube-api-notice", apiNotice, !mediaPaused ? " ダウンロードと共有URLの取得は続けられます。" : "");
+      document.dispatchEvent(new document.defaultView.CustomEvent("youtube-rate-updated", {
+        detail: { mediaPaused, apiPaused },
+      }));
     } catch {
       // The queue and sync panels remain usable during a local Redis outage.
     } finally {

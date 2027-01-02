@@ -36,6 +36,10 @@ echo "Starting Celery worker..."
 celery -A app.tasks.celery_app.celery_app worker --loglevel=info -Q downloads,scheduler &
 WORKER_PID=$!
 
+echo "Starting YouTube Data API playlist worker..."
+celery -A app.tasks.celery_app.celery_app worker --loglevel=info -Q playlist-api --concurrency=1 --hostname=playlists@%h &
+PLAYLIST_PID=$!
+
 echo "Starting yt-dlp update worker..."
 celery -A app.tasks.celery_app.celery_app worker --loglevel=info -Q updates --concurrency=1 --hostname=updater@%h &
 UPDATER_PID=$!
@@ -48,7 +52,7 @@ echo "Starting FastAPI server on http://0.0.0.0:8000 ..."
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload &
 SERVER_PID=$!
 
-trap "kill $WORKER_PID $UPDATER_PID $BEAT_PID $SERVER_PID 2>/dev/null; exit" INT TERM
+trap "kill $WORKER_PID $PLAYLIST_PID $UPDATER_PID $BEAT_PID $SERVER_PID 2>/dev/null; exit" INT TERM
 
 echo ""
 echo "✓ All services started."

@@ -73,6 +73,7 @@
 
     <div class="page-heading"><div><span class="eyebrow">PLAYLIST SYNC</span><h1>同期</h1><p>プレイリストの取得と同期状況をまとめて管理。</p></div><button type="button" class="btn btn-primary" id="open-sync-add">＋ URL・名前から追加</button></div>
     <p class="youtube-rate-notice" role="status" hidden></p>
+    <p class="youtube-api-notice" role="status" hidden></p>
     <div class="sync-overview" aria-label="同期の概要">
       <div><span>登録済み</span><strong id="sync-total">—</strong><small>プレイリスト</small></div>
       <div><span>自動同期が有効</span><strong id="sync-enabled">—</strong><small>プレイリスト</small></div>
@@ -122,6 +123,7 @@
   <section class="panel settings-panel" id="settings-panel">
     <div class="page-heading"><div><span class="eyebrow">PREFERENCES</span><h1>設定</h1><p>外部サービスとの接続と、自動処理を設定します。</p></div></div>
     <p class="youtube-rate-notice" role="status" hidden></p>
+    <p class="youtube-api-notice" role="status" hidden></p>
     <section class="settings-block download-preferences-block" aria-labelledby="download-preferences-title">
       <div class="settings-section-heading"><h2 id="download-preferences-title">ダウンロード・取得方式</h2><span class="settings-section-note">新しく追加する曲の既定値</span></div>
       <form id="download-preferences-form">
@@ -151,7 +153,7 @@
             <label class="syncthing-field"><span>開始間隔（秒）</span><input type="number" name="youtube_download_interval_seconds" min="1" max="300" step="1" required aria-describedby="youtube-pace-help"></label>
             <label class="syncthing-field"><span>取得を拒否されたときの待ち時間（分）</span><input type="number" name="youtube_cooldown_minutes" min="1" max="120" step="1" required aria-describedby="youtube-pace-help"></label>
           </div>
-          <p class="muted-hint" id="youtube-pace-help">同期や再取得も含めて、1曲ずつ開始します。開始間隔は1〜300秒、最初の待ち時間は1〜120分です。制限が続くと待ち時間を延ばし、自動で再開します。</p>
+          <p class="muted-hint" id="youtube-pace-help">ダウンロードは1曲ずつ開始します（間隔は1〜300秒）。制限を受けた場合、yt-dlp（曲・共有URL）とYouTube Data API（アカウント一覧・API同期）は別々に待機します。最初の待ち時間は1〜120分で、制限が続くと延長します。</p>
         </fieldset>
         <div class="preference-save-row"><button class="btn btn-primary" type="submit" disabled>設定を保存</button><button class="btn btn-ghost" type="button" id="download-preferences-retry" hidden>再読込</button><span id="download-preferences-status" role="status" aria-live="polite">設定を読み込み中…</span></div>
       </form>

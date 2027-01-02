@@ -200,7 +200,10 @@ class TestPeriodicYoutubePlaylists:
         mock_task.assert_not_called()
 
     def test_skips_when_not_due(self, db):
+        from app.models import YoutubePlaylistSync
         from app.tasks.scheduler import periodic_youtube_playlist_sync
+        for method in ("api", "url"):
+            db.add(YoutubePlaylistSync(playlist_id=method, playlist_name=method, source_type=method))
         db.add(AppSetting(key="youtube_sync_interval_minutes", value="60"))
         db.add(AppSetting(key="youtube_sync_last_run",
                           value=(datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()))
@@ -233,8 +236,8 @@ class TestPeriodicYoutubePlaylists:
         with patch("app.tasks.scheduler.SessionLocal", return_value=db):
             periodic_youtube_playlist_sync.apply()
 
-        row = db.get(AppSetting, "youtube_sync_last_run")
-        assert row is not None
+        assert db.get(AppSetting, "youtube_api_sync_last_run") is not None
+        assert db.get(AppSetting, "youtube_url_sync_last_run") is not None
 
 
 def test_update_download_gain_percent(client):

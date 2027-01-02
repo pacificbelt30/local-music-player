@@ -1,4 +1,4 @@
-"""Shared YouTube pacing for the API, Celery workers and yt-dlp runtime checks."""
+"""Coordinate each YouTube client's limits across web and worker processes."""
 
 import math
 import re
@@ -6,6 +6,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from enum import Enum
 
 import httpx
 import redis
@@ -17,9 +18,18 @@ from app.services.task_lease import check_lease, renewed
 _client = redis.Redis.from_url(
     settings.redis_url, decode_responses=True, socket_timeout=3, socket_connect_timeout=3
 )
-_PREFIX = "lmp:youtube:"
-_PAUSE = _PREFIX + "pause"
-_STRIKES = _PREFIX + "strikes"
+
+
+class Scope(Enum):
+    # Retain in-flight yt-dlp leases, pauses and retry counts across upgrades.
+    YTDLP = "lmp:youtube:"
+    DATA_API = "lmp:youtube:api:"
+
+    @property
+    def label(self):
+        return "YouTube Data API" if self is Scope.DATA_API else "yt-dlp"
+
+
 # Increase the cooldown for repeated refusals. A later response can extend a
 # pause but can never shorten a Retry-After that is already in effect.
 _BLOCK = """
@@ -53,23 +63,28 @@ return 0
 class WaitForYouTube(RuntimeError):
     """Admission was deferred. No upstream request was made."""
 
-    def __init__(self, seconds, *, paused=True):
+    def __init__(self, seconds, *, paused=True, scope=Scope.YTDLP):
         self.seconds = max(1, math.ceil(seconds))
         self.paused = paused
-        reason = "YouTubeの取得を一時停止中です" if paused else "YouTubeの取得が混み合っています"
-        super().__init__(f"{reason}。約{self.seconds}秒後にもう一度お試しください。")
+        self.scope = scope
+        reason = "一時停止中です" if paused else "混み合っています"
+        super().__init__(
+            f"{scope.label}での取得は{reason}。約{self.seconds}秒後にもう一度お試しください。"
+        )
 
 
 class YouTubeRefused(RuntimeError):
     """A real failed request, distinct from a job that is waiting for its turn."""
 
-    def __init__(self, code, seconds):
+    def __init__(self, code, seconds, scope=Scope.YTDLP):
         self.code = code
         self.seconds = seconds
-        super().__init__(code, seconds)
+        # Celery recreates exceptions from their JSON-encoded arguments.
+        self.scope = Scope[scope] if isinstance(scope, str) else scope
+        super().__init__(code, seconds, self.scope.name)
 
     def __str__(self):
-        return f"YouTubeから取得を拒否されました（HTTP {self.code}）。取得を一時停止します。"
+        return f"{self.scope.label}での取得を一時停止します（HTTP {self.code}）。"
 
 
 def _setting(db, name):
@@ -167,32 +182,50 @@ def refusal(exc):
     return None
 
 
-def record_refusal(db, code, seconds=0):
+def record_refusal(db, code, seconds=0, *, scope=Scope.YTDLP):
     base = _setting(db, "youtube_cooldown_minutes") * 60
-    delay = _client.eval(_BLOCK, 2, _PAUSE, _STRIKES, base, seconds, code)
-    return YouTubeRefused(code, delay)
+    prefix = scope.value
+    delay = _client.eval(_BLOCK, 2, prefix + "pause", prefix + "strikes", base, seconds, code)
+    return YouTubeRefused(code, delay, scope)
 
 
-def status():
-    with _client.pipeline() as pipe:
-        code, ms = pipe.get(_PAUSE).pttl(_PAUSE).execute()
+def _status(code, ms):
     return {
         "status_code": int(code) if code and ms > 0 else None,
         "remaining_seconds": max(0, math.ceil(ms / 1000)),
     }
 
 
-def paused():
-    return _client.pttl(_PAUSE) > 0
+def status(*, include_api=False):
+    """Keep the existing yt-dlp response and optionally include API status in the same read."""
+    with _client.pipeline() as pipe:
+        key = Scope.YTDLP.value + "pause"
+        pipe.get(key).pttl(key)
+        if include_api:
+            key = Scope.DATA_API.value + "pause"
+            pipe.get(key).pttl(key)
+        result = pipe.execute()
+    state = _status(*result[:2])
+    if include_api:
+        state["data_api"] = _status(*result[2:])
+    return state
+
+
+def paused(scope=Scope.YTDLP):
+    return _client.pttl(scope.value + "pause") > 0
 
 
 @contextmanager
-def access(db=None, *, download=False, wait_seconds=5):
-    """Issue one request group at a time per lane and observe the common pause."""
+def access(db=None, *, download=False, wait_seconds=5, scope=Scope.YTDLP):
+    """Isolate the Data API from the yt-dlp metadata and download lanes."""
+    if download and scope is not Scope.YTDLP:
+        raise ValueError("Only yt-dlp downloads media")
+    prefix = scope.value
+    pause = prefix + "pause"
     lane = "download" if download else "metadata"
     ttl = settings.sync_lock_timeout_seconds
     deadline = time.monotonic() + wait_seconds
-    lock = _client.lock(_PREFIX + lane, timeout=ttl, thread_local=False)
+    lock = _client.lock(prefix + lane, timeout=ttl, thread_local=False)
     while True:
         delay = 1.0
         if lock.acquire(blocking=False):
@@ -200,11 +233,9 @@ def access(db=None, *, download=False, wait_seconds=5):
                 gap_ms = (
                     1000 * _setting(db, "youtube_download_interval_seconds") if download else 1000
                 )
-                ms = _client.eval(
-                    _START, 3, _PAUSE, _PREFIX + lane + ":last", _PREFIX + "gap", gap_ms
-                )
+                ms = _client.eval(_START, 3, pause, prefix + lane + ":last", prefix + "gap", gap_ms)
                 if ms < 0:
-                    raise WaitForYouTube(-ms / 1000)
+                    raise WaitForYouTube(-ms / 1000, scope=scope)
                 if not ms:
                     try:
                         yield
@@ -214,14 +245,14 @@ def access(db=None, *, download=False, wait_seconds=5):
                     except Exception as exc:
                         limited = refusal(exc)
                         if limited:
-                            raise record_refusal(db, *limited) from exc
+                            raise record_refusal(db, *limited, scope=scope) from exc
                         raise
                     return
                 delay = ms / 1000
         else:
-            pause_ms = _client.pttl(_PAUSE)
+            pause_ms = _client.pttl(pause)
             if pause_ms > 0:
-                raise WaitForYouTube(pause_ms / 1000)
+                raise WaitForYouTube(pause_ms / 1000, scope=scope)
         if time.monotonic() + delay > deadline:
-            raise WaitForYouTube(delay if delay >= 1 else 3, paused=False)
+            raise WaitForYouTube(delay if delay >= 1 else 3, paused=False, scope=scope)
         time.sleep(delay)

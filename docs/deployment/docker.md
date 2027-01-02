@@ -4,13 +4,17 @@ Docker Compose を使った本番環境への展開方法です。
 
 ## サービス構成
 
-`docker-compose.yml` は 4 つのサービスで構成されます。
+`docker-compose.yml` で起動するサービスは次のとおりです。
 
 | サービス | イメージ | 説明 |
 |---------|---------|------|
 | `redis` | `redis:7-alpine` | Celery ブローカー + リザルトバックエンド |
+| `syncthing-init` | `busybox` | 同期先の権限設定（起動時のみ） |
+| `syncthing` | `syncthing/syncthing:2.1.6` | 端末へのファイル同期 |
 | `api` | `./` (ビルド) | FastAPI + 静的ファイル配信（ポート 8000） |
 | `worker` | `./` (ビルド) | Celery ワーカー（downloads・scheduler キュー） |
+| `playlist-worker` | `./` (ビルド) | YouTube Data API 同期専用（playlist-api キュー、並列数1） |
+| `updater` | `./` (ビルド) | yt-dlp 更新と検証（updates キュー） |
 | `beat` | `./` (ビルド) | Celery Beat スケジューラ |
 
 ## 起動手順
@@ -24,11 +28,13 @@ cp .env.example .env
 #    - Syncthing 連携を使う場合: SYNCTHING_URL, SYNCTHING_API_KEY
 
 # 3. 起動
-docker compose up -d
+docker compose up -d --build
 
 # 4. ログ確認
 docker compose logs -f
 ```
+
+既存環境の更新でも `docker compose up -d --build` で全サービスを反映します。`docker compose ps worker playlist-worker beat` で稼働を確認できます。`playlist-worker` がない場合、アカウント一覧は表示できますが、API同期の曲一覧を更新するタスクがキューに残ります。
 
 ブラウザで `http://localhost:8000` を開きます。
 
@@ -58,7 +64,7 @@ environment:
 
 ```bash
 # ワーカーのログを確認
-docker compose logs -f worker
+docker compose logs -f worker playlist-worker
 
 # コンテナを再起動
 docker compose restart api
@@ -78,11 +84,11 @@ docker compose down -v
 
 ## Dockerfile
 
-`backend/` ディレクトリをビルドコンテキストとして、Python 3.11 スリムイメージをベースに requirements.txt をインストールします。
+リポジトリのルートをビルドコンテキストとして、Python 3.12 スリムイメージに `backend/requirements.txt` の依存関係をインストールします。`api`、`worker`、`playlist-worker`、`updater`、`beat` は同じDockerfileを使います。
 
 ## スケーリング
 
-ダウンロードが遅い場合はワーカーを複数起動できます:
+複数のワーカーを起動してもyt-dlpの開始間隔と同時取得数はRedisを通じて共有されます。API同期は専用のワーカーで実行します。
 
 ```bash
 docker compose up -d --scale worker=3

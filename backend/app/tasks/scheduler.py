@@ -47,15 +47,19 @@ def _set(db, key: str, value: str) -> None:
     db.commit()
 
 
-def _is_due(db, last_run_key: str, interval_minutes: int) -> bool:
+def _is_due(
+    db, last_run_key: str, interval_minutes: int, *, fallback_key: str | None = None
+) -> bool:
     """Return True if enough time has elapsed since last run."""
     if interval_minutes == 0:
         return False
-    last_str = _get(db, last_run_key)
-    if not last_str or last_str == DEFAULTS.get(last_run_key, ""):
+    last_run = db.get(AppSetting, last_run_key)
+    if last_run is None and fallback_key:
+        last_run = db.get(AppSetting, fallback_key)
+    if last_run is None or not last_run.value:
         return True
     try:
-        last = datetime.fromisoformat(last_str)
+        last = datetime.fromisoformat(last_run.value)
         if last.tzinfo is None:
             last = last.replace(tzinfo=timezone.utc)
         return (datetime.now(timezone.utc) - last) >= timedelta(minutes=interval_minutes)
@@ -87,23 +91,28 @@ def periodic_playlist_refresh() -> None:
 
 
 @celery_app.task(name="app.tasks.scheduler.periodic_youtube_playlist_sync")
-def periodic_youtube_playlist_sync() -> None:
-    """Check interval, then sync all enabled YouTube playlist sync configs."""
+def periodic_youtube_playlist_sync(source_type: str | None = None) -> None:
+    """Beat sends one check to each worker. Old messages still check both sources."""
+    from app.tasks.sync_playlist import enqueue_sync
+
     db = SessionLocal()
     try:
         interval = int(_get(db, "youtube_sync_interval_minutes"))
-        if not _is_due(db, "youtube_sync_last_run", interval) or youtube_rate.paused():
-            return
-
-        _set(db, "youtube_sync_last_run", datetime.now(timezone.utc).isoformat())
-
-        syncs = db.query(YoutubePlaylistSync).filter(
-            YoutubePlaylistSync.enabled == True,  # noqa: E712
-        ).all()
-
-        for sync in syncs:
-            from app.tasks.sync_playlist import sync_youtube_playlist
-            sync_youtube_playlist.apply_async(args=[sync.id])
+        for method, clock, scope in (
+            ("api", "youtube_api_sync_last_run", youtube_rate.Scope.DATA_API),
+            ("url", "youtube_url_sync_last_run", youtube_rate.Scope.YTDLP),
+        ):
+            if source_type is not None and source_type != method:
+                continue
+            # Use the pre-upgrade timestamp only until each source has run once.
+            if not _is_due(db, clock, interval, fallback_key="youtube_sync_last_run"):
+                continue
+            if youtube_rate.paused(scope):
+                continue
+            _set(db, clock, datetime.now(timezone.utc).isoformat())
+            syncs = db.query(YoutubePlaylistSync.id).filter_by(enabled=True, source_type=method)
+            for (sync_id,) in syncs:
+                enqueue_sync(sync_id, method)
     finally:
         db.close()
 

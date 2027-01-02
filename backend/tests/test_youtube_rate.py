@@ -135,6 +135,11 @@ def test_data_api_limits_do_not_confuse_auth_or_scope_errors(
     assert isolated_youtube_rate.eval.call_count == (2 if limited else 1)
     if limited:
         assert error.value.seconds == max(int(delay or 0), 900)
+        assert error.value.scope is rate.Scope.DATA_API
+        assert isolated_youtube_rate.eval.call_args.args[2:4] == (
+            "lmp:youtube:api:pause",
+            "lmp:youtube:api:strikes",
+        )
         assert isolated_youtube_rate.eval.call_args.args[-3:] == (900, int(delay or 0), code)
 
 
@@ -204,7 +209,7 @@ def test_refusal_skips_account_fallback_and_remaining_intake_urls(client, isolat
 
 def test_rate_status_reads_redis_and_reports_outages(client, isolated_youtube_rate):
     pipeline = isolated_youtube_rate.pipeline.return_value.__enter__.return_value
-    read = pipeline.get.return_value.pttl.return_value.execute
+    read = pipeline.execute
     read.return_value = ("429", 64001)
     assert client.get("/api/v1/youtube/rate").json() == {
         "remaining_seconds": 65,
@@ -217,6 +222,117 @@ def test_rate_status_reads_redis_and_reports_outages(client, isolated_youtube_ra
     }
     read.side_effect = RedisConnectionError()
     assert client.get("/api/v1/youtube/rate").status_code == 503
+
+
+def test_rate_status_can_read_both_clocks_in_one_transaction(client, isolated_youtube_rate):
+    pipe = isolated_youtube_rate.pipeline.return_value.__enter__.return_value
+    pipe.execute.return_value = ("403", 12501, "429", 62999)
+    report = client.get("/api/v1/youtube/rate?include_api=true")
+    assert report.json() == {
+        "status_code": 403,
+        "remaining_seconds": 13,
+        "data_api": {"status_code": 429, "remaining_seconds": 63},
+    }
+    pipe.execute.assert_called_once()
+    assert [c.args for c in pipe.get.call_args_list] == [
+        ("lmp:youtube:pause",),
+        ("lmp:youtube:api:pause",),
+    ]
+
+
+def test_media_pause_allows_account_browsing_search_and_privacy_changes(
+    client, db, isolated_youtube_rate
+):
+    def start(script, count, pause, last, gap, interval):
+        if pause == "lmp:youtube:pause":
+            return -41000
+        assert (pause, last, gap, interval) == (
+            "lmp:youtube:api:pause",
+            "lmp:youtube:api:metadata:last",
+            "lmp:youtube:api:gap",
+            1000,
+        )
+        return 0
+
+    isolated_youtube_rate.eval.side_effect = start
+    owned = {"items": [{"id": "PLtest", "snippet": {"title": "Example"}}]}
+    with (
+        patch.object(api, "get_fresh_access_token", return_value="token"),
+        patch.object(api.httpx, "get", return_value=response(200, owned)) as get,
+        patch.object(api.httpx, "put", return_value=response(200, {})) as put,
+        patch.object(sync_playlist.sync_youtube_playlist, "apply_async") as send,
+    ):
+        listing = client.get("/api/v1/youtube/playlists?include_durations=false")
+        assert listing.json()[0]["playlist_id"] == "PLtest"
+        plan = client.post("/api/v1/workspace/intake/preview", json={"text": "Exa"}).json()
+        assert plan["items"][0]["source_type"] == "api"
+        result = client.post(
+            "/api/v1/workspace/intake/commit", json={"token": plan["token"], "indices": [0]}
+        )
+        assert result.json()["complete"] is True
+        assert send.call_args.kwargs["queue"] == "playlist-api"
+        changed = client.patch(
+            "/api/v1/youtube/playlists/PLtest/privacy", json={"privacy_status": "private"}
+        )
+        assert changed.status_code == 200
+        assert get.call_count == 3 and put.call_count == 1
+        assert all(
+            c.args[0] == "lmp:youtube:api:metadata"
+            for c in isolated_youtube_rate.lock.call_args_list
+        )
+        with (
+            pytest.raises(rate.WaitForYouTube, match="yt-dlp") as wait,
+            rate.access(db, download=True),
+        ):
+            pytest.fail("paused download was admitted")
+        assert wait.value.seconds == 41
+
+
+def test_api_quota_does_not_stop_yt_dlp_and_blocked_api_does_not_retry(
+    client, db, isolated_youtube_rate
+):
+    isolated_youtube_rate.eval.side_effect = [0, 4200, 0, 0, -4199000]
+    quota = response(
+        403, {"error": {"errors": [{"reason": "quotaExceeded"}]}}, {"Retry-After": "4200"}
+    )
+    with (
+        patch.object(api, "get_fresh_access_token", return_value="token"),
+        patch.object(api.httpx, "get", return_value=quota) as get,
+    ):
+        failed = client.get("/api/v1/youtube/playlists?include_durations=false")
+        assert failed.status_code == 429 and failed.headers["Retry-After"] == "4200"
+        assert "YouTube Data API" in failed.json()["detail"]
+        for download_media in (False, True):
+            with rate.access(db, download=download_media):
+                assert isolated_youtube_rate.eval.call_args.args[2] == "lmp:youtube:pause"
+        refused = client.get("/api/v1/youtube/playlists/PL1/duration")
+        assert refused.status_code == 429 and refused.headers["Retry-After"] == "4199"
+        assert "YouTube Data API" in refused.json()["detail"]
+        get.assert_called_once()
+
+
+def test_busy_api_lock_does_not_inherit_media_pause(db, isolated_youtube_rate):
+    isolated_youtube_rate.lock.return_value.acquire.return_value = False
+    isolated_youtube_rate.pttl.side_effect = lambda key: 41000 if key == "lmp:youtube:pause" else -2
+    with (
+        pytest.raises(rate.WaitForYouTube) as exc,
+        rate.access(db, scope=rate.Scope.DATA_API, wait_seconds=0),
+    ):
+        pytest.fail("busy request was admitted")
+    assert not exc.value.paused and exc.value.scope is rate.Scope.DATA_API
+    assert rate.paused() and not rate.paused(rate.Scope.DATA_API)
+
+
+@pytest.mark.parametrize("scope", list(rate.Scope))
+def test_refusal_preserves_scope_after_celery_json_roundtrip(scope):
+    from app.tasks.celery_app import celery_app
+
+    backend = celery_app.backend
+    error = rate.YouTubeRefused(403, 900, scope)
+    data = backend.decode(backend.encode(backend.prepare_exception(error)))
+    restored = backend.exception_to_python(data)
+    assert restored.scope is scope
+    assert str(restored) == str(error)
 
 
 @pytest.mark.parametrize("lane", [False, True])
@@ -282,7 +398,8 @@ def test_defer_rejects_failed_republish():
     ("periodic", "last_run"),
     [
         (scheduler.periodic_playlist_refresh, "url_sync_last_run"),
-        (scheduler.periodic_youtube_playlist_sync, "youtube_sync_last_run"),
+        (scheduler.periodic_youtube_playlist_sync, "youtube_api_sync_last_run"),
+        (scheduler.periodic_youtube_playlist_sync, "youtube_url_sync_last_run"),
     ],
 )
 def test_throttled_scheduled_sync_does_not_accumulate_requests(
@@ -298,6 +415,70 @@ def test_throttled_scheduled_sync_does_not_accumulate_requests(
     assert db.get(AppSetting, last_run) is None
     send.assert_not_called()
     run.assert_not_called()
+
+
+@pytest.mark.parametrize("waiting", ["api", "url"])
+def test_scheduled_sync_runs_only_the_available_method_then_catches_up(
+    db, isolated_youtube_rate, waiting
+):
+    for method in ("api", "url"):
+        db.add(YoutubePlaylistSync(playlist_id=method, playlist_name=method, source_type=method))
+        db.add(
+            YoutubePlaylistSync(
+                playlist_id=method + "-off",
+                playlist_name="Paused",
+                source_type=method,
+                enabled=False,
+            )
+        )
+    db.commit()
+    ids = {s.source_type: s.id for s in db.query(YoutubePlaylistSync).filter_by(enabled=True)}
+    ready = "url" if waiting == "api" else "api"
+    clocks = {"api": "youtube_api_sync_last_run", "url": "youtube_url_sync_last_run"}
+    key = "lmp:youtube:api:pause" if waiting == "api" else "lmp:youtube:pause"
+    isolated_youtube_rate.pttl.side_effect = lambda k: 15000 if k == key else -2
+    with (
+        patch.object(scheduler, "SessionLocal", return_value=db),
+        patch.object(sync_playlist.sync_youtube_playlist, "apply_async") as send,
+    ):
+        scheduler.periodic_youtube_playlist_sync.run()
+        assert db.get(AppSetting, clocks[waiting]) is None
+        assert db.get(AppSetting, clocks[ready]) is not None
+        isolated_youtube_rate.pttl.side_effect = None
+        scheduler.periodic_youtube_playlist_sync.run()
+        scheduler.periodic_youtube_playlist_sync.run()
+        assert [c.kwargs["args"] for c in send.call_args_list] == [[ids[ready]], [ids[waiting]]]
+        for c, kind in zip(send.call_args_list, (ready, waiting)):
+            assert c.kwargs.get("queue", "downloads") == (
+                "playlist-api" if kind == "api" else "downloads"
+            )
+
+
+def test_beat_checks_api_even_when_download_worker_is_full(db):
+    from app.tasks.celery_app import celery_app
+
+    checks = [
+        entry
+        for entry in celery_app.conf.beat_schedule.values()
+        if entry["task"] == scheduler.periodic_youtube_playlist_sync.name
+    ]
+    assert len(checks) == 2
+    for entry in checks:
+        source = entry["kwargs"]["source_type"]
+        queue = celery_app.amqp.router.route(entry.get("options", {}).copy(), entry["task"])[
+            "queue"
+        ].name
+        assert queue == ("playlist-api" if source == "api" else "scheduler")
+        with (
+            patch.object(scheduler, "SessionLocal", return_value=db),
+            patch.object(sync_playlist, "enqueue_sync") as enqueue,
+        ):
+            sync = YoutubePlaylistSync(playlist_id=source, playlist_name=source, source_type=source)
+            db.add(sync)
+            db.commit()
+            sync_id = sync.id
+            scheduler.periodic_youtube_playlist_sync.run(**entry["kwargs"])
+            enqueue.assert_called_once_with(sync_id, source)
 
 
 def create_waiting_track(db):
@@ -429,15 +610,21 @@ def test_deferred_media_precedes_untouched_tracks_and_recovery_sees_both_queues(
     assert celery_app.conf.worker_eta_task_limit == 4
 
 
-def test_real_celery_signature_preserves_manual_arguments_attempt_and_retry_budget():
-    task = sync_playlist.download_playlist_sync_track
+@pytest.mark.parametrize(
+    "task,queue",
+    [
+        (sync_playlist.download_playlist_sync_track, "downloads"),
+        (sync_playlist.sync_youtube_playlist, "playlist-api"),
+    ],
+)
+def test_real_celery_signature_preserves_manual_arguments_attempt_and_retry_budget(task, queue):
     task.push_request(
         id="same-attempt",
         called_directly=False,
         args=(42,),
         kwargs={"manual": True},
         retries=2,
-        delivery_info={"exchange": "", "routing_key": "downloads", "priority": 3},
+        delivery_info={"exchange": "", "routing_key": queue, "priority": 3},
     )
     try:
         with patch.object(task, "apply_async") as send, pytest.raises(Retry):
@@ -446,6 +633,6 @@ def test_real_celery_signature_preserves_manual_arguments_attempt_and_retry_budg
         task.pop_request()
     options = send.call_args.kwargs
     assert send.call_args.args[:2] == ((42,), {"manual": True})
-    assert options["priority"] == 0 and options["queue"] == "downloads"
+    assert options["priority"] == 0 and options["queue"] == queue
     assert options["task_id"] == "same-attempt" and options["retries"] == 2
     assert options["countdown"] == 900

@@ -18,7 +18,7 @@ from app.models import AppSetting, PlaylistSyncTrack, YoutubePlaylistSync
 from app.services import sync_dirs, youtube_api_service, ytdlp_service, youtube_rate
 from app.tasks.youtube_wait import defer, retry_refused
 from app.services.notification import notify
-from app.tasks.celery_app import celery_app
+from app.tasks.celery_app import PLAYLIST_API_QUEUE, celery_app
 from app.services.audio_files import publish_audio
 from app.services.download_preferences import audio_options, processing_options
 from app.services.task_lease import exclusive_task, check_lease
@@ -55,6 +55,14 @@ def _sync_dir_name(db, sync: YoutubePlaylistSync | None, audio_format: str) -> s
         if name_collision:
             format_suffix = audio_format
     return sync_dirs.playlist_sync_dir_name(playlist_name, format_suffix)
+
+
+def enqueue_sync(sync_id: int, source_type: str, **options):
+    # Celery stops consuming *all* queues on a worker when its ETA slots
+    # fill up. Keep Data API syncs off the worker holding delayed downloads.
+    if source_type == "api":
+        options["queue"] = PLAYLIST_API_QUEUE
+    return sync_youtube_playlist.apply_async(args=[sync_id], **options)
 
 
 def _retry_paused_manual_sync(self, playlist_sync_id, manual=False):

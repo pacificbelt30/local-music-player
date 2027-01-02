@@ -165,7 +165,17 @@ OAuth2 コールバック。認可コードをアクセストークンと交換�
 
 #### GET `/api/v1/youtube/rate`
 
-Redisで共有している一時停止の状態を返します。YouTubeには接続しません。通常時は `{"status_code": null, "remaining_seconds": 0}` 、停止中は例えば `{"status_code": 403, "remaining_seconds": 860}` を返します。Redisに接続できないときは `503` です。
+Redisからyt-dlpの一時停止の状態を返します。YouTubeには接続しません。通常時は `{"status_code": null, "remaining_seconds": 0}` を返します。Redisに接続できないときは `503` です。
+
+`?include_api=true` を付けると、同じ読み取りでYouTube Data APIの状態も `data_api` に含めます。以下はダウンロードと共有URLの取得を待機し、API同期が使える場合の応答です。
+
+```json
+{
+  "status_code": 403,
+  "remaining_seconds": 860,
+  "data_api": {"status_code": null, "remaining_seconds": 0}
+}
+```
 
 一覧・総再生時間の取得やURLからの同期追加など、その場でYouTubeへの接続が必要なリクエストが制限を受けると、`429` と `Retry-After` ヘッダーで再試行までの秒数を返します。公開範囲変更の権限が足りない場合は `403` を返します。
 

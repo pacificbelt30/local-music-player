@@ -856,6 +856,8 @@ header h1 {
   border-radius: var(--radius);
   padding: 22px;
   width: min(340px, 90vw);
+  max-height: 90dvh;
+  overflow-y: auto;
   box-shadow: var(--shadow-lg);
   animation: slideUp 0.18s ease;
 }
@@ -1654,7 +1656,7 @@ input,select,textarea { font-size:13px; border-radius:5px; box-shadow:none; }
 .youtube-pace legend { font-size:14px; font-weight:600; margin-bottom:12px; }
 .youtube-pace .preference-fields { align-items:end; }
 .youtube-pace input { width:100%; min-height:44px; font-variant-numeric:tabular-nums; }
-.youtube-rate-notice {
+.youtube-rate-notice, .youtube-api-notice {
   margin:0 0 18px; padding:12px 16px; line-height:1.8; font-size:13px;
   border:1px solid var(--border); border-left:3px solid var(--warning);
   border-radius:6px; background:var(--surface); color:var(--text);

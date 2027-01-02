@@ -835,9 +835,9 @@ for (const status of [403, 429]) test('privacy change stops retries on HTTP ' + 
   assert.match(document.getElementById('yt-account-status').textContent, /利用制限中/);
 });
 
-test('the playlist details and replacement dialog reflect an existing rate limit', async t => {
+test('the playlist details and replacement dialog reflect an existing yt-dlp limit', async t => {
   await setup(t);
-  const banner = document.querySelector('#playlists-panel > .youtube-rate-notice');
+  const banner = document.querySelector('#left-panel > .youtube-rate-notice');
   banner.textContent = 'HTTP 403';
   banner.hidden = false;
   document.querySelector('.yt-sync-detail-btn').click();
@@ -845,4 +845,65 @@ test('the playlist details and replacement dialog reflect an existing rate limit
   document.querySelector('.redownload-playlist').click();
   assert.match(document.querySelector('.redownload-dialog .youtube-rate-notice').textContent, /403/);
   document.querySelector('.redownload-close').click();
+});
+
+test('only API playlist details show an API-only limit', async t => {
+  await setup(t, {syncs: [sync(), {...sync(2, 'PLurl'), source_type:'url'}]});
+  const banner = document.querySelector('#settings-panel > .youtube-api-notice');
+  banner.textContent = 'Data API HTTP 429';
+  banner.hidden = false;
+  const [api, url] = document.querySelectorAll('.yt-sync-detail-btn');
+  api.click();
+  assert.match(document.querySelector('.sync-detail-panel .youtube-api-notice').textContent, /429/);
+  document.querySelector('.redownload-playlist').click();
+  assert.equal(document.querySelector('.redownload-dialog .youtube-api-notice'), null);
+  assert.equal(document.querySelector('.redownload-dialog .youtube-rate-notice').hidden, true);
+  document.querySelector('.redownload-close').click();
+  url.click();
+  assert.equal(url.getAttribute('aria-expanded'), 'true');
+  assert.equal(document.querySelector('.sync-detail-panel:not([hidden]) .youtube-api-notice'), null);
+});
+
+function updateLimits(mediaPaused, apiPaused) {
+  document.dispatchEvent(new CustomEvent('youtube-rate-updated', {detail: {mediaPaused, apiPaused}}));
+}
+
+test('yt-dlp cooldown offers an explicit API choice without changing the default', async t => {
+  const s = await setup(t, {syncs: []});
+  updateLimits(true, false);
+  const add = document.querySelector('.yt-add-sync-btn');
+  add.click();
+  const dialog = document.getElementById('yt-add-sync-dialog');
+  const save = dialog.querySelector('#yt-sync-confirm-btn');
+  assert.equal(dialog.querySelector('.media-overrides').open, true);
+  assert.equal(dialog.querySelector('input[value="url"]').checked, true);
+  assert.equal(save.disabled, true);
+  assert.match(dialog.querySelector('#yt-dialog-method-summary').textContent, /API同期なら/);
+  dialog.querySelector('input[value="api"]').click();
+  assert.equal(save.disabled, false);
+  assert.match(dialog.querySelector('#yt-dialog-method-summary').textContent, /再開後/);
+  save.click();
+  await until(() => !add.disabled);
+  const request = s.calls.find(c => c.key === 'POST /api/v1/youtube/syncs');
+  assert.equal(request.body.playlist_id, 'PL1');
+  assert.equal(request.body.source_url, undefined);
+  assert.equal(s.count('PATCH /api/v1/settings'), 0);
+  assert.equal(s.count('GET /api/v1/youtube/playlists?include_durations=false'), 1);
+});
+
+test('a new limit during add prevents a privacy change until both services recover', async t => {
+  const s = await setup(t, {playlists: [{...playlist(), privacy_status:'private'}]});
+  document.querySelector('.yt-add-sync-btn').click();
+  const save = document.getElementById('yt-sync-confirm-btn');
+  document.querySelector('input[value="url-switch"]').click();
+  assert.equal(save.disabled, false);
+  for (const [media, api] of [[true, false], [true, true], [false, true]]) {
+    updateLimits(media, api);
+    assert.equal(save.disabled, true);
+    save.click();
+    assert.equal(s.count('PATCH /api/v1/youtube/playlists/PL1/privacy'), 0);
+    assert.equal(s.count('POST /api/v1/youtube/syncs'), 0);
+  }
+  updateLimits(false, false);
+  assert.equal(save.disabled, false);
 });

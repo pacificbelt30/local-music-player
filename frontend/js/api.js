@@ -64,7 +64,7 @@ export const api = {
   youtubeSetToken: (payload) => request("POST", "/youtube/auth/token", payload),
 
   // YouTube Playlists (account)
-  youtubeRate: () => request("GET", "/youtube/rate"),
+  youtubeRate: () => request("GET", "/youtube/rate?include_api=true"),
   youtubeListAccountPlaylists: () => request("GET", "/youtube/playlists?include_durations=false"),
   youtubePlaylistDuration: (id) => request("GET", `/youtube/playlists/${encodeURIComponent(id)}/duration`),
   youtubeSetPlaylistPrivacy: (playlistId, privacyStatus) =>

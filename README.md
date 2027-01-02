@@ -6,7 +6,8 @@ YouTube から yt-dlp でダウンロードし、Syncthing でスマホに同期
 
 - YouTube の URL（動画・プレイリスト・チャンネル）を登録
 - バックグラウンドで yt-dlp が自動ダウンロード
-- YouTubeの取得は全体で1曲ずつ、既定の開始間隔は10秒。制限を受けた場合は待機して自動再開（設定 → ダウンロード・取得方式）
+- yt-dlpでの取得は1曲ずつ、既定の開始間隔は10秒。制限を受けた場合は待機して自動再開（設定 → ダウンロード・取得方式）
+- YouTube Data APIでのプレイリスト取得はダウンロードと独立して動作。yt-dlpの待機中も一覧の表示やAPI同期が可能
 - 稼働中の yt-dlp 自動更新（候補版を検証してから切り替え、切り戻し対応）
 - 毎時プレイリストを再スキャンして新着動画を追加
 - ブラウザからストリーミング再生（PWA対応、スマホのホーム画面に追加可能）
@@ -20,11 +21,11 @@ YouTube から yt-dlp でダウンロードし、Syncthing でスマホに同期
 Browser/Phone UI
        │
        ▼
-FastAPI (port 8000)  ←→  Celery Worker (yt-dlp)
-       │                         │
-       └── Redis ────────────────┘
-                                 │
-                          downloads/ ←→ Syncthing ←→ スマホ
+FastAPI (port 8000) ←→ Redis ←→ Celery Worker (YouTube Data API)
+                        │
+                        └──→ Celery Worker (yt-dlp)
+                                   │
+                               downloads/ ←→ Syncthing ←→ スマホ
 ```
 
 
@@ -60,8 +61,10 @@ FastAPI (port 8000)  ←→  Celery Worker (yt-dlp)
 ```bash
 cp .env.example .env
 # .env を編集（Syncthing APIキーなど）
-docker compose up -d
+docker compose up -d --build
 ```
+
+更新時も `docker compose up -d --build` で全サービスを起動します。API同期には `playlist-worker` が必要です。共有URL同期は従来どおり `worker` がyt-dlpで処理します。
 
 ### ローカル実行
 

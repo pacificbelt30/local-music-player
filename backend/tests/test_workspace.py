@@ -9,7 +9,6 @@ import pytest
 from app.models import (
     AppSetting,
     DownloadJob,
-    MediaProfile,
     PlaylistSyncTrack,
     SyncEvent,
     UrlSource,
@@ -378,7 +377,7 @@ def test_successful_reauthorization_retries_grouped_auth_failures(client, db):
             json={"access_token": "renewed", "expires_in": 3600},
         )
     assert response.status_code == 200
-    send.assert_called_once_with(args=[source.id], kwargs={"manual": False})
+    send.assert_called_once_with(args=[source.id], kwargs={"manual": False}, queue="playlist-api")
 
 
 def test_reauthorization_does_not_restart_paused_syncs(client, db):

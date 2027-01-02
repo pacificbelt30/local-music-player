@@ -87,7 +87,7 @@ def isolated_youtube_rate():
     client = MagicMock()
     client.eval.return_value = 0
     client.pttl.return_value = -2
-    client.pipeline.return_value.__enter__.return_value.get.return_value.pttl.return_value.execute.return_value = (None, -2)
+    client.pipeline.return_value.__enter__.return_value.execute.return_value = (None, -2, None, -2)
     with patch("app.services.youtube_rate._client", client):
         yield client
 

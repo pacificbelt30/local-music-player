@@ -8,7 +8,8 @@ graph TB
 
     subgraph Backend["バックエンド"]
         FastAPI["FastAPI\nport 8000"]
-        Worker["Celery Worker"]
+        Worker["Celery Worker (yt-dlp)"]
+        PlaylistWorker["Celery Worker (YouTube Data API)"]
         Beat["Celery Beat\n(5分ごと)"]
         Redis["Redis\nブローカー / 進捗キャッシュ"]
         SQLite["SQLite\nmusic.db"]
@@ -26,8 +27,10 @@ graph TB
     FastAPI -->|"タスク投入"| Redis
     FastAPI -->|"状態参照"| SQLite
     Redis -->|"タスク受信"| Worker
-    Redis -->|"スケジュール"| Beat
-    Beat -->|"定期タスク"| Worker
+    Redis -->|"playlist-api"| PlaylistWorker
+    Beat -->|"定期タスク"| Redis
+    PlaylistWorker -->|"ダウンロードを予約"| Redis
+    PlaylistWorker -->|"プレイリスト更新"| SQLite
     Worker -->|"ファイル保存"| Downloads
     Worker -->|"ファイル保存"| Playlists
     Worker -->|"メタデータ保存"| SQLite
@@ -51,8 +54,10 @@ graph TB
 
 | キュー | 処理内容 |
 |--------|---------|
-| `downloads` | URL 解決・トラックダウンロード・プレイリスト同期 |
-| `scheduler` | 定期ジョブ（5 分ごとに起動） |
+| `downloads` | URL 解決・トラックダウンロード・共有URL同期 |
+| `scheduler` | URL ソースや共有URL同期の定期チェックなど |
+| `playlist-api` | YouTube Data API でのプレイリスト同期と定期チェック |
+| `updates` | yt-dlp の更新と検証 |
 
 - ブローカー: Redis DB 0
 - リザルトバックエンド: Redis DB 1
@@ -66,6 +71,7 @@ graph TB
 | Celery リザルト | — |
 | ダウンロード進捗 | `job:{id}:progress`（TTL 300 秒） |
 | プレイリスト同期進捗 | `pstrack:{id}:progress`（TTL 300 秒） |
+| yt-dlp と YouTube Data API の一時停止 | `lmp:youtube:pause` と `lmp:youtube:api:pause`（個別の TTL） |
 
 ### SQLite データベース
 

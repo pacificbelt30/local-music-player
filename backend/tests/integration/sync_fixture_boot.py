@@ -7,11 +7,39 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
-from app.services import ytdlp_service
+import httpx
+
+from app.services import youtube_api_service, ytdlp_service
 
 root = Path('/fixtures')
+
+
+def api_get(url, *, params, headers):
+    # Keep pagination, authentication, quota handling and admission in the
+    # production client. Only the external HTTP response is replaced.
+    assert headers["Authorization"] == "Bearer fixture-token"
+    request = httpx.Request("GET", url)
+    endpoint = url.rsplit("/", 1)[-1]
+    with (root / "data-api.log").open("a") as log:
+        log.write(endpoint + "\n")
+    if (root / "quota").exists():
+        return httpx.Response(403, request=request, headers={"Retry-After": "4200"},
+                              json={"error": {"errors": [{"reason": "quotaExceeded"}]}})
+    if endpoint == "playlists":
+        items = [{"id": "PLaccount", "snippet": {"title": "My library"},
+                  "status": {"privacyStatus": "private"}}]
+    elif endpoint == "playlistItems":
+        data = json.loads((root / (params["playlistId"] + ".json")).read_text())
+        items = [{"snippet": {"title": row["title"], "resourceId": {"videoId": row["youtube_id"]}}}
+                 for row in data]
+    elif endpoint == "videos":
+        items = [{"contentDetails": {"duration": "PT1M"}} for _ in params["id"].split(",")]
+    else:
+        raise AssertionError(endpoint)
+    return httpx.Response(200, json={"items": items}, request=request)
 
 
 def playlist(url):
@@ -67,10 +95,16 @@ def download(*, youtube_id, base_path, audio_format="mp3", audio_quality="192", 
 ytdlp_service.get_playlist_info = playlist
 ytdlp_service.resolve_url = resolve
 ytdlp_service.download_track = download
+youtube_api_service.httpx = SimpleNamespace(
+    get=api_get, HTTPStatusError=httpx.HTTPStatusError, RequestError=httpx.RequestError,
+)
 
 if sys.argv[1] == 'api':
     import uvicorn
     uvicorn.run('app.main:app',host='0.0.0.0',port=8000)
 else:
     from app.tasks.celery_app import celery_app
-    celery_app.worker_main(['worker','--loglevel=INFO','--concurrency=2','-Q','downloads,scheduler','--hostname=fixture@worker'])
+    node = sys.argv[1]
+    queues, concurrency = ("playlist-api", 1) if node == "playlists" else ("downloads,scheduler", 2)
+    celery_app.worker_main(['worker', '--loglevel=INFO', f'--concurrency={concurrency}',
+                            '-Q', queues, f'--hostname=fixture@{node}'])

@@ -41,7 +41,7 @@ bash start.sh
 4. `backend/` に Python 仮想環境（`.venv`）を作成（初回のみ）
 5. `pip install -r requirements.txt`
 6. FastAPI サーバーをバックグラウンドで起動（ポート 8000）
-7. Celery ワーカーをバックグラウンドで起動
+7. ダウンロード、API同期、yt-dlp更新用のCeleryワーカーをそれぞれ起動
 8. Celery Beat をバックグラウンドで起動
 
 ## 手動起動（個別プロセス）
@@ -58,6 +58,14 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 celery -A app.tasks.celery_app.celery_app worker \
     --loglevel=info \
     -Q downloads,scheduler
+
+# YouTube Data API同期（別ターミナル）
+celery -A app.tasks.celery_app.celery_app worker --loglevel=info \
+    -Q playlist-api --concurrency=1 --hostname=playlists@%h
+
+# yt-dlp更新（別ターミナル）
+celery -A app.tasks.celery_app.celery_app worker --loglevel=info \
+    -Q updates --concurrency=1 --hostname=updater@%h
 
 # Celery Beat（別ターミナル）
 celery -A app.tasks.celery_app.celery_app beat --loglevel=info
